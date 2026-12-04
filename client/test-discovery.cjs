@@ -22,6 +22,33 @@ const { formatPrice, getPriceSymbols } = loadTs('src/utils/distance.ts');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const params = { lat: 14.5844, lng: 121.0568, radius: 5000, cuisine: 'all' };
 const response = name => ({ status: 'results', results: [{ id: name }], updatedAt: '2026-12-04T00:00:00Z' });
+test('list scroll survives hidden-pane events and resets only for a new search',()=>{
+  const {createListScrollMemory}=loadTs('src/utils/listScrollMemory.ts');const memory=createListScrollMemory();
+  memory.changeSearch('Rockwell');memory.save(720,true);memory.save(0,false);assert.equal(memory.read(),720);
+  memory.changeSearch('Rockwell');assert.equal(memory.read(),720);memory.changeSearch('Rockwell-cafes');assert.equal(memory.read(),0);
+});
+test('viewport requests debounce pan/zoom, abort old requests and reject late viewport responses',async()=>{
+  const {createViewportController}=loadTs('src/services/viewportController.ts');const pending=[],received=[];
+  const c=createViewportController((_p,b,_z,signal)=>new Promise(resolve=>pending.push({b,signal,resolve})),d=>received.push(d),()=>{},5);
+  c.schedule(params,{bounds:'one',zoom:12});c.schedule(params,{bounds:'two',zoom:13});await pause(15);assert.equal(pending.length,1);
+  c.schedule(params,{bounds:'three',zoom:14});await pause(15);assert.equal(pending[0].signal.aborted,true);
+  pending[1].resolve({total:3,places:[],clusters:[]});await pause(1);pending[0].resolve({total:99,places:[],clusters:[]});await pause(1);assert.deepEqual(received.map(d=>d.total),[3]);c.cancel();
+});
+
+test('Load more appends, keeps rows after failure, retries and ignores late pages after filter changes',async()=>{
+  let fail=true;const received=[],pending=[];
+  const controller=createSearchController(async p=>{
+    if(p.cursor) {if(fail)throw Error('down');return new Promise(resolve=>pending.push(resolve));}
+    return {...response(p.cuisine),nextCursor:'next',total:3};
+  },r=>received.push(r),()=>{});
+  controller.schedule(params,true);await pause(10);
+  await controller.loadMore();assert.equal(received.at(-1).results[0].id,'all');assert.match(received.at(-1).pageError,/Could not/);
+  fail=false;const retry=controller.loadMore();await pause(1);pending.shift()({...response('page2'),nextCursor:null});await retry;
+  assert.deepEqual(received.at(-1).results.map(p=>p.id),['all','page2']);assert.equal(received.at(-1).nextCursor,null);
+  controller.schedule(params,true);await pause(10);const late=controller.loadMore();await pause(1);
+  controller.schedule({...params,cuisine:'korean'},true);await pause(10);pending.shift()({...response('obsolete'),nextCursor:null});await late;
+  assert.deepEqual(received.at(-1).results.map(p=>p.id),['korean']);controller.cancel();
+});
 
 test('explicit submit replaces pending debounce; following filter change fetches once', async () => {
   let calls = 0;
@@ -136,6 +163,9 @@ test('rendered compact rows and details retain real identity without invented me
     assert.equal(useDateStore.getState().itinerary[0].place.id,place.id);
     for (const view of ['split','list','map']) { useDateStore.getState().setActiveViewMode(view); assert.equal(useDateStore.getState().activeViewMode,view); }
     useDateStore.setState(initial);
+    const { VenuePhotoCredit } = require('./src/components/places/VenueImage.tsx');
+    const credit = renderToStaticMarkup(React.createElement(VenuePhotoCredit, { photo: { imageSource:'Wikimedia', photoCredit: { title:'Venue photo', author:'Photographer', credit:'Own work', attribution:'', license:'CC BY-SA 4.0', licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0/', sourceUrl:'https://commons.wikimedia.org/wiki/File:Venue.jpg', changes:'Resized; not cropped' } } }));
+    assert.match(credit,/Photographer/); assert.match(credit,/CC BY-SA 4.0/); assert.match(credit,/href="https:\/\/commons.wikimedia.org\/wiki\/File:Venue.jpg"/); assert.match(credit,/Source on Commons/);
     const details = renderToStaticMarkup(React.createElement(PlaceDetailsModal, { place, onClose() {} }));
     assert.match(details, /Actual venue name/); assert.match(details, /Actual search address/);
     assert.match(details, /14.5844%2C121.0568/); assert.match(details, /Rating unavailable/);

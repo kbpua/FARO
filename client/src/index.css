@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Keep pane sizing stable across view switches, including narrow phone screens. */
+.discovery-app {min-height:0;}
+.discovery-app .results-pane { min-width:0; }
+@media(max-width:1023px) {
+ .discovery-app .results-pane {height:100%;overflow:auto;padding-bottom:calc(90px + env(safe-area-inset-bottom));}
+ .discovery-app .map-pane {height:100%;min-height:0;}
+ .discovery-app .mobile-view-toggle {bottom:calc(12px + env(safe-area-inset-bottom));}
+ .discovery-app .map-selection {bottom:calc(80px + env(safe-area-inset-bottom));}
+ .discovery-app .keyword-search {order:0;}
+}
+
 :root { --rust: #a34f36; --ink: #252420; --line: #d9d5ce; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--rust); outline-offset: 3px; }
 .faro-header { height: 80px; display:flex; align-items:center; justify-content:space-between; padding:0 34px; border-bottom:1px solid var(--line); background:#faf8f4; }
@@ -63,6 +74,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .faro-pin { width:28px; height:28px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:#252420; border:2px solid white; }
 .faro-pin::after { content:''; width:8px; height:8px; border-radius:50%; background:white; position:absolute; top:8px; left:8px; }
 .faro-pin.active { background:var(--rust); }
+.faro-aggregate span { display:flex; align-items:center; justify-content:center; width:42px; height:42px; border-radius:50%; background:#252420; border:2px solid white; color:white; font-size:13px; font-weight:650; }
+.leaflet-control-zoom a {min-width:40px;min-height:40px;line-height:40px!important;}
+.map-status { position:absolute; top:12px; left:12px; z-index:20; background:#fffdf9; border:1px solid var(--line); border-radius:4px; padding:7px 10px; font-size:12px; max-width:70%; }
+.map-filter-summary {position:absolute;top:52px;left:12px;max-width:70%;z-index:20;}
+.map-filter-summary .active-filters {flex-wrap:nowrap;overflow:auto;padding:0;background:#fffdf9;border-radius:4px;}
+.map-filter-summary button {flex-shrink:0;white-space:nowrap;}
+.active-filters {display:flex;flex-wrap:wrap;gap:7px;padding:0 10px 14px;}
+.active-filters button {font-size:12px;padding:6px 9px;border:1px solid var(--line);border-radius:4px;text-transform:capitalize;max-width:100%;overflow-wrap:anywhere;}
+.active-filters .clear-filters {color:var(--rust);border-color:transparent;text-decoration:underline;}
+.pane-hidden {display:none!important;}
+.venue-select h3,.venue-select p {overflow-wrap:anywhere;}
+.location-button small {margin-left:auto;color:#716c63;font-size:12px;}
+.location-menu label {display:block;padding:10px 0;font-size:13px;}
+@media(max-width:1023px) {
+ .discovery-app {height:100dvh;overflow:hidden;}
+ .faro-header,.discovery-toolbar,.discovery-status {flex-shrink:0;}
+ .discovery-main {overflow:hidden;}
+ .results-pane,.mode-list .results-pane {height:100%;overflow:auto;padding-bottom:calc(90px + env(safe-area-inset-bottom));}
+ .map-pane {height:100%;min-height:0;}
+ .mobile-view-toggle {bottom:calc(12px + env(safe-area-inset-bottom));}
+ .map-selection {bottom:calc(80px + env(safe-area-inset-bottom));font-size:13px;}
+ .results-heading {flex-wrap:wrap;padding-bottom:12px;}
+ .results-heading select {min-height:40px;}
+ .category-tabs button,.save-button {min-height:40px;}
+ .save-button {min-width:40px;}
+ .faro-header nav {gap:8px;}
+}
 @media(min-width:1024px) {
  .discovery-app { height:100dvh; overflow:hidden; }
  .faro-header,.discovery-toolbar,.discovery-status { flex-shrink:0; }

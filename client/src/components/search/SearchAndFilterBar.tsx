@@ -61,6 +61,7 @@ export const SearchAndFilterBar: React.FC<{
   const [geocodeSuggestions, setGeocodeSuggestions] = useState<GeocodeResult[]>([]);
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const locationButtonRef = useRef<HTMLButtonElement>(null);
   const { searchKeyword, setSearchKeyword, setIsSurpriseOpen } = useDateStore();
 
   const debouncedAddressInput = useDebounce(addressInput, 300);
@@ -98,6 +99,7 @@ export const SearchAndFilterBar: React.FC<{
     setAddressInput(suggestion.displayName);
     setGeocodeSuggestions([]);
     setIsDropdownOpen(false);
+    locationButtonRef.current?.focus();
     onSearchSubmit();
   };
 
@@ -133,6 +135,7 @@ export const SearchAndFilterBar: React.FC<{
         name: 'Current location',
       });
       setIsDropdownOpen(false);
+      locationButtonRef.current?.focus();
       onSearchSubmit();
     } catch {
       setLocationError('Location unavailable. Search for a location instead.');
@@ -148,6 +151,7 @@ export const SearchAndFilterBar: React.FC<{
 
     setAddressInput('');
     setIsDropdownOpen(false);
+    locationButtonRef.current?.focus();
     onSearchSubmit();
   };
 
@@ -175,6 +179,7 @@ export const SearchAndFilterBar: React.FC<{
         });
         setAddressInput('');
         setIsDropdownOpen(false);
+        locationButtonRef.current?.focus();
         onSearchSubmit();
       } else setLocationError('Location lookup unavailable or no match found. Try again.');
     } finally {
@@ -186,9 +191,9 @@ export const SearchAndFilterBar: React.FC<{
 
   return <div className="discovery-toolbar">
     <div className="search-tools">
-      <div className="location-control" ref={dropdownRef} onKeyDown={e => { if (e.key === 'Escape') setIsDropdownOpen(false); }}>
-        <button className="toolbar-button location-button" aria-expanded={isDropdownOpen} onClick={() => setIsDropdownOpen(!isDropdownOpen)}><MapPin size={18} /><span>Near {selectedLocation.name.replace(/^Near /i, '')}</span></button>
-        {isDropdownOpen && <div className="location-menu">{locationError && <p role="alert">{locationError}</p>}<form onSubmit={handleAddressSearch}><input autoFocus aria-label="Search location" value={addressInput} onChange={e => setAddressInput(e.target.value)} placeholder="City, neighborhood or landmark" /><button className="toolbar-button" disabled={isGeocoding}>Find location</button></form><button className="toolbar-button" onClick={handleUseGps} disabled={isGpsLoading}><Navigation size={16} />Use my location</button>{isLoadingSuggestions && <p>Finding locations...</p>}{geocodeSuggestions.map((g,i) => <button key={i} onClick={() => handleSelectGeocodeSuggestion(g)}>{g.displayName}</button>)}{matchedRecommendations.map(h => <button key={h.id} onClick={() => handleSelectRecommendation(h)}>{h.name}<small>{h.subtitle}</small></button>)}</div>}
+      <div className="location-control" ref={dropdownRef} onKeyDown={e => { if (e.key === 'Escape') { setIsDropdownOpen(false); locationButtonRef.current?.focus(); } }}>
+        <button ref={locationButtonRef} className="toolbar-button location-button" aria-expanded={isDropdownOpen} onClick={() => setIsDropdownOpen(!isDropdownOpen)}><MapPin size={18} /><span>Near {selectedLocation.name.replace(/^Near /i, '')}</span><small>{searchRadiusKm} km</small></button>
+        {isDropdownOpen && <div className="location-menu">{locationError && <p role="alert">{locationError}</p>}<button className="toolbar-button" onClick={handleUseGps} disabled={isGpsLoading}><Navigation size={16} />Use my location</button><form onSubmit={handleAddressSearch}><label htmlFor="manual-location">Choose a city or neighborhood</label><input id="manual-location" autoFocus aria-label="Search location" value={addressInput} onChange={e => setAddressInput(e.target.value)} placeholder="City, neighborhood or landmark" /><button className="toolbar-button" disabled={isGeocoding}>Find location</button></form>{isLoadingSuggestions && <p>Finding locations...</p>}{geocodeSuggestions.map((g,i) => <button key={i} onClick={() => handleSelectGeocodeSuggestion(g)}>{g.displayName}</button>)}{matchedRecommendations.map(h => <button key={h.id} onClick={() => handleSelectRecommendation(h)}>{h.name}<small>{h.subtitle}</small></button>)}</div>}
       </div>
       <form className="keyword-search" onSubmit={e => { e.preventDefault(); onSearchSubmit(); }}><Search size={18} /><input aria-label="Search places" placeholder="Search places" value={searchKeyword} onChange={e => setSearchKeyword(e.target.value)} /><button type="submit" aria-label="Submit venue search"><Search size={18} /></button></form>
       <button className="toolbar-button" onClick={() => setIsFilterOpen(true)}><SlidersHorizontal size={17} />Filters{activeFiltersCount ? ' (' + activeFiltersCount + ')' : ''}</button>

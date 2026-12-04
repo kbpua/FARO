@@ -1,3 +1,7 @@
+import { ActiveFilters } from './components/places/ActiveFilters';
+import { useListScroll } from './hooks/useListScroll';
+import { formatDistance } from './utils/distance';
+import { useMapVenues } from './hooks/useMapVenues';
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { Place } from './types/place';
 import { useVenueSearch } from './hooks/useVenueSearch';
@@ -34,6 +38,7 @@ export const App: React.FC = () => {
   const [activeModalPlace, setActiveModalPlace] = useState<Place | null>(null);
   const [immediateFetchNonce, setImmediateFetchNonce] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [sort, setSort] = useState<'nearest'|'name'>('nearest');
 
   const searchParams = useMemo(
     () => ({
@@ -47,7 +52,7 @@ export const App: React.FC = () => {
       minRating,
       priceLevels: selectedPriceLevels,
       onlyOpenNow,
-      keyword: searchKeyword,
+      keyword: searchKeyword, sort,
     }),
     [
       selectedLocation.lat,
@@ -60,12 +65,18 @@ export const App: React.FC = () => {
       minRating,
       selectedPriceLevels,
       onlyOpenNow,
-      searchKeyword,
+      searchKeyword, sort,
     ]
   );
 
-  const { response, loading } = useVenueSearch(searchParams, immediateFetchNonce);
+  const { response, loading, loadMore } = useVenueSearch(searchParams, immediateFetchNonce);
   const places = response.results;
+  const [viewport,setViewport] = useState<{bounds:string;zoom:number}|null>(null);
+  const updateViewport=useCallback((next:{bounds:string;zoom:number})=>setViewport(previous=>previous?.bounds===next.bounds&&previous.zoom===next.zoom?previous:next),[]);
+  const listScroll=useListScroll(activeViewMode!=='map',JSON.stringify(searchParams));
+  const selectionKey=JSON.stringify({...searchParams,sort:undefined});
+  useEffect(()=>{setSelectedPlaceId(null);setDetailsOpen(false);},[selectionKey,setSelectedPlaceId]);
+  const mapState=useMapVenues(searchParams,viewport,activeViewMode !== 'list');
   const filteredPlaces = loading ? [] : places;
   const cuisineDataLimited = Boolean(response.cuisineDataLimited);
   const searchStatus = loading ? 'loading' : response.status === 'failed' ? 'failed' : places.length ? 'success' : 'no_data';
@@ -125,8 +136,8 @@ export const App: React.FC = () => {
         {!loading && activeViewMode === 'map' && places.length === 0 && <p>{response.status === 'failed' ? 'Venue providers are temporarily unavailable.' : 'No matches for this radius and these filters.'} <button className="underline" onClick={loadPlaces}>Retry search</button></p>}
       </div>
       <main className={`discovery-main mode-${activeViewMode}`}>
-        {activeViewMode !== 'map' && <div className="results-pane"><PlaceList places={filteredPlaces} isLoading={loading} searchStatus={searchStatus} cuisineDataLimited={cuisineDataLimited} onSelectPlace={handlePreviewPlace} onOpenDetails={handleSelectPlace} onRefresh={loadPlaces} /></div>}
-        {activeViewMode !== 'list' && <div className="map-pane"><DateMap places={filteredPlaces} onSelectPlace={handlePreviewPlace} />{activeModalPlace && filteredPlaces.some(p => p.id === activeModalPlace.id) && <div className="map-selection"><span>{activeModalPlace.name}</span><button className="rust-button" disabled={itinerary.some(s => s.place.id === activeModalPlace.id)} onClick={() => useDateStore.getState().addToItinerary(activeModalPlace)}>{itinerary.some(s => s.place.id === activeModalPlace.id) ? 'Added to plan' : 'Add to plan'}</button><button className="underline" onClick={() => handleSelectPlace(activeModalPlace)}>View details</button></div>}</div>}
+        {<div ref={listScroll.ref} onScroll={listScroll.onScroll} className={`results-pane ${activeViewMode === 'map' ? 'pane-hidden' : ''}`}><PlaceList total={response.total} nextCursor={response.nextCursor} paging={response.paging} pageError={response.pageError} onLoadMore={loadMore} sort={sort} onSort={setSort} places={filteredPlaces} isLoading={loading} searchStatus={searchStatus} cuisineDataLimited={cuisineDataLimited} onSelectPlace={handlePreviewPlace} onOpenDetails={handleSelectPlace} onRefresh={loadPlaces} /></div>}
+        {<div className={`map-pane ${activeViewMode === 'list' ? 'pane-hidden' : ''}`}><DateMap places={mapState.data.places} clusters={mapState.data.clusters} selectedPlace={activeModalPlace} onViewport={updateViewport} onSelectPlace={handlePreviewPlace} /><div className="map-status" role="status">{mapState.loading ? 'Updating map?' : mapState.error ? <><span>Map update unavailable. </span><button className="underline" onClick={mapState.retry}>Retry map</button></> : `${mapState.data.total.toLocaleString()} places in view`}</div><div className="map-filter-summary"><ActiveFilters /></div>{activeModalPlace && <div className="map-selection"><span>{activeModalPlace.name}{activeModalPlace.distance!=null && <small className="block text-stone-500">{formatDistance(activeModalPlace.distance)}</small>}</span><button className="rust-button" disabled={itinerary.some(s => s.place.id === activeModalPlace.id)} onClick={() => useDateStore.getState().addToItinerary(activeModalPlace)}>{itinerary.some(s => s.place.id === activeModalPlace.id) ? 'Added to plan' : 'Add to plan'}</button><button className="underline" onClick={() => handleSelectPlace(activeModalPlace)}>View details</button></div>}</div>}
       </main>
       <div className="mobile-view-toggle" aria-label="View mode">{(['list','map'] as const).map(mode => <button key={mode} aria-pressed={activeViewMode === mode || mode === 'list' && activeViewMode === 'split'} onClick={() => setActiveViewMode(mode)}>{mode === 'list' ? 'List' : 'Map'}</button>)}</div>
       {detailsOpen && activeModalPlace && activeModalPlace.id === selectedPlaceId && <PlaceDetailsModal
@@ -138,7 +149,7 @@ export const App: React.FC = () => {
       <ItineraryModal />
 
       <SurpriseDateModal
-        places={filteredPlaces}
+        searchParams={searchParams}
         onSelectPlace={handleSelectPlace}
       />
 

@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import {useDialogFocus} from '../../hooks/useDialogFocus';
+import { fetchRandomPlace, PlacesSearchParams } from '../../services/api';
+import React, { useEffect, useRef, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Place, DateCategory } from '../../types/place';
 import { useDateStore } from '../../store/useDateStore';
@@ -21,12 +23,12 @@ import {
 } from 'lucide-react';
 
 interface SurpriseDateModalProps {
-  places: Place[];
+  searchParams: PlacesSearchParams;
   onSelectPlace: (place: Place) => void;
 }
 
 export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
-  places,
+  searchParams,
   onSelectPlace,
 }) => {
   const {
@@ -44,63 +46,22 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
   const [resultPlace, setResultPlace] = useState<Place | null>(null);
   const [justAddedToPlan, setJustAddedToPlan] = useState(false);
 
+  const request = useRef<AbortController>();
+  const [error, setError] = useState('');
+  useEffect(() => { request.current?.abort(); setResultPlace(null); setSpinning(false); setError(''); return () => request.current?.abort(); }, [searchParams,isSurpriseOpen,categoryFilter,maxPriceFilter,maxDistanceKm]);
+  const dialogRef=useDialogFocus(isSurpriseOpen,()=>setIsSurpriseOpen(false));
   if (!isSurpriseOpen) return null;
-
-  // Filter candidates based on modal filters and location proximity
-  const getEligibleCandidates = () => {
-    return places.filter((p) => {
-      // Category filter
-      if (categoryFilter !== 'all') {
-        const cat = (p.category || p.types?.[0] || '').toLowerCase();
-        if (!cat.includes(categoryFilter)) return false;
-      }
-
-      // Price filter
-      if (maxPriceFilter > 0 && (p.priceLevel == null || p.priceLevel > maxPriceFilter)) {
-        return false;
-      }
-
-      // Proximity distance filter
-      if (p.distance && p.distance > maxDistanceKm) {
-        return false;
-      }
-
-      return true;
-    });
-  };
-
-  const handleSpin = () => {
-    const candidates = getEligibleCandidates();
-    const pool = candidates.length > 0 ? candidates : places;
-    if (pool.length === 0) return;
-
-    setSpinning(true);
-    setJustAddedToPlan(false);
-
-    let count = 0;
-    const maxSpins = 14;
-    const interval = setInterval(() => {
-      const randomIdx = Math.floor(Math.random() * pool.length);
-      setResultPlace(pool[randomIdx]);
-      count++;
-
-      if (count >= maxSpins) {
-        clearInterval(interval);
-        setSpinning(false);
-
-        // Celebratory confetti
-        try {
-          confetti({
-            particleCount: 50,
-            spread: 65,
-            origin: { y: 0.6 },
-            colors: ['#8C4A38', '#C08573', '#FAF7F2', '#EAE4DA'],
-          });
-        } catch {
-          // Handled silently
-        }
-      }
-    }, 110);
+  const handleSpin = async () => {
+    request.current?.abort(); const controller=new AbortController();request.current=controller;
+    setSpinning(true);setError('');setJustAddedToPlan(false);
+    try {
+      const result=await fetchRandomPlace(searchParams,{surpriseCategory:categoryFilter,maxPrice:maxPriceFilter,maxDistanceKm},controller.signal);
+      if(controller.signal.aborted) return;
+      setResultPlace(result.place);
+      if(!result.place) setError('No places match these Surprise Me filters. Adjust them and try again.');
+      else try { confetti({particleCount:30,spread:50,colors:['#8C4A38','#FAF7F2']}); } catch { /* optional animation */ }
+    } catch {if(!controller.signal.aborted)setError('Could not pick a place. Try again.');}
+    finally {if(!controller.signal.aborted)setSpinning(false);}
   };
 
   const inItinerary = resultPlace ? itinerary.some((s) => s.place.id === resultPlace.id) : false;
@@ -113,7 +74,7 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div ref={dialogRef} className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
       {/* Modal Container */}
       <div
         className="relative w-full max-w-lg bg-white rounded-3xl shadow-ambient-modal border border-[#EAE4DA] max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
@@ -313,10 +274,11 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
 
         {/* Dedicated Pinned Footer CTA Button (Always 100% Visible & Prominent) */}
         <div className="p-4 bg-[#FAF7F2] border-t border-[#EAE4DA] shrink-0">
+          {error && <p role="alert" className="text-sm pb-3">{error}</p>}
           <button
             type="button"
             onClick={handleSpin}
-            disabled={spinning || places.length === 0}
+            disabled={spinning}
             className="w-full py-3.5 rounded-2xl bg-[#7A3E2D] hover:bg-[#683324] text-[#FAF7F2] font-bold text-sm tracking-editorial shadow-md active:scale-98 transition-all flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <RotateCw className={`w-4 h-4 ${spinning ? 'animate-spin' : ''}`} />

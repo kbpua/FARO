@@ -139,10 +139,10 @@ export const ClusteredMarkers: React.FC<ClusteredMarkersProps> = ({
       );
 
       if (selectedPlaceId === id && !marker.isPopupOpen()) {
-        marker.openPopup();
+        clusterGroupRef.current?.zoomToShowLayer(marker,()=>marker.openPopup());
       }
     });
-  }, [selectedPlaceId, hoveredPlaceId]);
+  }, [selectedPlaceId, hoveredPlaceId, places]);
 
   useEffect(() => {
     return () => {

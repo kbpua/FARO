@@ -12,7 +12,7 @@
     "api/[...path].js": {
       "maxDuration": 60,
       "includeFiles": "server/data/**",
-      "excludeFiles": "{imports/**,server/test-*,server/check-*,server/*check-results.json,server/preview-*,server/scripts/**,server/node_modules/osm-pbf-parser/**}"
+      "excludeFiles": "{imports/**,server/test-*,server/check-*,server/*check-results.json,server/rockwell-*.json,server/preview-*,server/scripts/**,server/node_modules/osm-pbf-parser/**}"
     }
   }
 }

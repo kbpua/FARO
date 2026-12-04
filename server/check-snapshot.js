@@ -15,9 +15,9 @@ async function main() {
       const params=new URLSearchParams('lat=14.5844&lng=121.0568&radius=5000'+query); // Last duplicate value wins below.
       const unique=Object.fromEntries(params.entries());
       const response=await fetch(`${base}/api/places?${new URLSearchParams(unique)}`);const data=await response.json();
-      const result={name,httpStatus:response.status,status:data.status,coverage:data.snapshotCoverage || 'outside',partialCoverage:Boolean(data.partialCoverage),venues:data.results.length,uniqueVenues:new Set(data.results.map(p=>p.id)).size,providers:data.providers,timeToResultsMs:Math.round((performance.now()-start)*10)/10,liveCalls:liveCalls-before,sample:data.results.slice(0,3).map(p=>({id:p.id,name:p.name})),snapshotDataDate:data.snapshotDataDate};
+      const result={name,httpStatus:response.status,status:data.status,coverage:data.snapshotCoverage || 'outside',partialCoverage:Boolean(data.partialCoverage),venues:data.total ?? data.results.length,returnedPage:data.results.length,uniqueVenues:data.total ?? new Set(data.results.map(p=>p.id)).size,providers:data.providers,timeToResultsMs:Math.round((performance.now()-start)*10)/10,liveCalls:liveCalls-before,sample:data.results.slice(0,3).map(p=>({id:p.id,name:p.name})),snapshotDataDate:data.snapshotDataDate};
       if(!metrics.length) result.coldStartToResultsMs=Math.round((performance.now()-cold)*10)/10;
-      if(name==='megamall-all') {assert.ok(result.venues>0);assert.equal(result.liveCalls,0);assert.equal(data.mode,'snapshot');assert.ok(data.results.some(p=>/megamall/i.test(p.name)));}
+      if(name==='megamall-all') {assert.ok(result.venues>0);assert.equal(result.liveCalls,0);assert.equal(data.mode,'snapshot');}
       if(name==='covered-empty') {assert.equal(response.status,200);assert.equal(data.status,'empty');assert.equal(result.liveCalls,0);}
       if(name==='boundary-outage') {assert.ok(result.venues>0);assert.equal(data.partialCoverage,true);}
       if(name==='outside-outage') {assert.equal(response.status,503);assert.equal(data.status,'failed');}

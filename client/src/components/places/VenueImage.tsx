@@ -3,6 +3,10 @@ import { Place, VenuePhoto } from '../../types/place';
 import { fetchPlaceImage } from '../../services/api';
 
 const cache = new Map<string, { at: number; value: Promise<VenuePhoto> }>();
+export const VenuePhotoCredit: React.FC<{photo: VenuePhoto}> = ({photo}) => {
+  const credit=photo.photoCredit;
+  return credit ? <details className="photo-credit"><summary>Photo: {credit.author} · {credit.license}</summary><p>{credit.title}. {credit.credit} {credit.attribution}</p><a href={credit.sourceUrl} target="_blank" rel="noreferrer">Source on Commons</a> · <a href={credit.licenseUrl} target="_blank" rel="noreferrer">{credit.license}</a><p>{credit.changes}</p></details> : <p className="photo-credit">{photo.imageSource} · {photo.photoAttributions?.join(', ')}</p>;
+};
 function lookup(place: Place) {
   const key = `${place.provider}:${place.providerId}`;
   const hit = cache.get(key);
@@ -30,11 +34,9 @@ export const VenueImage: React.FC<{ place: Place; className?: string; mode?: 'th
     if (observer && ref.current) observer.observe(ref.current); else load();
     return () => { cancelled = true; observer?.disconnect(); };
   }, [place.provider, place.providerId, place.verification, retry]);
-  const credit = photo?.photoCredit;
   return <div ref={ref} className={`venue-photo ${mode} ${loaded ? 'has-photo' : 'no-photo'}`}>
     {photo?.imageUrl && <img src={photo.imageUrl} alt={`Venue-linked photo of ${place.name}`} className={loaded ? className : 'photo-probe'} onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); cache.delete(`${place.provider}:${place.providerId}`); setPhoto({ imageUrl: null, imageSource: null, photoStatus:'transient_failure' }); }} />}
-    {loaded && credit && <details className="photo-credit"><summary>Photo: {credit.author} · {credit.license}</summary><p>{credit.title}. {credit.credit} {credit.attribution}</p><a href={credit.sourceUrl} target="_blank" rel="noreferrer">Source on Commons</a> · <a href={credit.licenseUrl} target="_blank" rel="noreferrer">{credit.license}</a><p>{credit.changes}</p></details>}
-    {loaded && !credit && <p className="photo-credit">{photo?.imageSource} · {photo?.photoAttributions?.join(', ')}</p>}
+    {loaded && photo && <VenuePhotoCredit photo={photo} />}
     {!loaded && mode === 'detail' && <p className="p-5 text-sm text-stone-500">{photo === null ? 'Loading photo…' : photo.photoStatus === 'transient_failure' ? 'Photo temporarily unavailable' : 'Photo unavailable'}{photo?.photoStatus === 'transient_failure' && <button className="underline ml-2" onClick={() => setRetry(n => n+1)}>Retry photo</button>}</p>}
   </div>;
 };

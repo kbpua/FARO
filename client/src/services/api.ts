@@ -2,18 +2,32 @@ import { VenuePhoto } from '../types/place';
 import axios from 'axios';
 import { Place, PlaceDetails, GeocodeResult } from '../types/place';
 const api = axios.create({ baseURL: '/api', timeout: 35000 });
+export interface MapCluster { id:string;lat:number;lng:number;count:number;bounds:[number,number,number,number] }
+export interface MapResponse { places:Place[];clusters:MapCluster[];total:number;status:string;partialCoverage?:boolean }
+export async function fetchMapPlaces(params:PlacesSearchParams,bounds:string,zoom:number,signal:AbortSignal):Promise<MapResponse> {
+  const {priceLevels,...search}=params;
+  const response=await api.get('/places/map',{params:{...search,priceLevels:priceLevels?.join(','),bounds,zoom},signal});
+  return response.data;
+}
 
 export interface PlacesSearchParams {
+  sort?: 'nearest' | 'name'; cursor?: string;
   lat: number; lng: number; radius?: number; category?: string; type?: string;
   cuisine?: string; occasion?: string; vibe?: string; minRating?: number;
   priceLevels?: number[]; onlyOpenNow?: boolean; keyword?: string; query?: string; signal?: AbortSignal;
 }
 export interface SearchResponse {
+  total?: number; nextCursor?: string | null; paging?: boolean; pageError?: string;
   snapshotDataDate?: string; snapshotCoverage?: 'full' | 'partial'; partialCoverage?: boolean;
   results: Place[];
   status: 'results' | 'empty' | 'failed' | 'stale';
   stale?: boolean; degraded?: boolean; updatedAt?: string; providers?: string[];
   cuisineDataLimited?: boolean; metadataNotice?: string;
+}
+export async function fetchRandomPlace(params: PlacesSearchParams, filters: {surpriseCategory: string; maxPrice: number; maxDistanceKm: number}, signal?: AbortSignal): Promise<{place:Place|null;total:number}> {
+  const {priceLevels,...search}=params;
+  const response=await api.get('/places/random',{params:{...search,priceLevels:priceLevels?.join(','),...filters},signal});
+  return response.data;
 }
 export async function fetchNearbyPlaces(params: PlacesSearchParams): Promise<SearchResponse> {
   const { signal, priceLevels, ...search } = params;

@@ -7,3 +7,4 @@ server/scripts/
 client/test-*
 server/check-*
 server/*check-results.json
+server/rockwell-*.json

@@ -2,7 +2,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 async function main() {
   const {loadSnapshot}=require('./snapshot');const {getPlaceImage}=require('./imageService');const {upstream}=require('./diagnostics');const axios=require('axios');
-  const venue=loadSnapshot()?.details(process.argv[2] || 'way/451510463');
+  const venue=loadSnapshot()?.details(process.argv[2] || 'node/1318753524');
   if(!venue) throw Error('Linked venue is not in the packaged snapshot');
   const start=performance.now();const photo=await getPlaceImage(venue);
   const report={checkedAt:new Date().toISOString(),venue:{id:venue.id,name:venue.name,file:venue.tags.wikimedia_commons},photo,durationMs:Math.round(performance.now()-start)};

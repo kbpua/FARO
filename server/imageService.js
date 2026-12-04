@@ -3,7 +3,7 @@ const { safeUrl } = require('./providers');
 const { createWikimediaClient } = require('./wikimedia-client');
 const { describeFailure, logDiagnostic } = require('./diagnostics');
 const plain = value => String(value || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
-const getPlaceholder = () => ({ imageUrl: null, imageSource: null, imageCaption: 'Photo unavailable', photoStatus:'no_eligible_photo' });
+const getPlaceholder = (photoReason='no_link') => ({ imageUrl: null, imageSource: null, imageCaption: 'Photo unavailable', photoStatus:'no_eligible_photo', photoReason });
 
 function createImageService({ get = createWikimediaClient() } = {}) {
   const cache = new BoundedCache(500, 3600000);
@@ -35,13 +35,13 @@ function createImageService({ get = createWikimediaClient() } = {}) {
     const page = Object.values(data.query?.pages || {})[0];
     const info = page?.imageinfo?.[0], meta = info?.extmetadata;
     if (!data.query?.pages) throw Object.assign(Error('Invalid Commons response'),{code:'INVALID_RESPONSE'});
-    if (!info || !meta) return getPlaceholder();
+    if (!info || !meta) return getPlaceholder(page?.missing !== undefined ? 'missing_file' : 'missing_image_metadata');
     const license = plain(meta.LicenseShortName?.value), licenseUrl = safeUrl(meta.LicenseUrl?.value);
     // Deliberately narrow license support: unknown, custom and restricted terms are withheld.
     const reusable = /^(CC BY(?:-SA)? [1-4]\.0|CC0(?: 1\.0)?|Public domain)$/i.test(license);
     const author = plain(meta.Artist?.value);
     const imageUrl = safeUrl(info.thumburl), sourceUrl = safeUrl(info.descriptionurl);
-    if (!reusable || !author || !imageUrl || !sourceUrl || (!licenseUrl && !/Public domain/i.test(license)) || plain(meta.Restrictions?.value)) return getPlaceholder();
+    if (!reusable || !author || !imageUrl || !sourceUrl || (!licenseUrl && !/Public domain/i.test(license)) || plain(meta.Restrictions?.value)) return getPlaceholder('reuse_terms_unavailable_or_unsupported');
     return { imageUrl, imageSource: 'Wikimedia', imageCaption: 'Venue-linked Wikimedia Commons photo', photoCredit: { title: plain(page.title), author, credit: plain(meta.Credit?.value), attribution: plain(meta.Attribution?.value), license, licenseUrl: licenseUrl || 'https://commons.wikimedia.org/wiki/Commons:Public_domain', sourceUrl, changes: 'Resized; not cropped' } };
   }
   return async function getPlaceImage(place) {
@@ -52,7 +52,7 @@ function createImageService({ get = createWikimediaClient() } = {}) {
     const request = resolve(place).then(result => {const photo={...result,photoStatus:result.imageUrl?'available':result.photoStatus};cache.set(key,photo);return photo;}).catch(error => {
       const diagnostic=error.diagnostic || describeFailure(error);
       if(!error.diagnostic) logDiagnostic('venue_photo',diagnostic);
-      return {...getPlaceholder(),photoStatus:'transient_failure',retryAfterMs:30000,diagnostic};
+      return {...getPlaceholder('lookup_failed'),photoStatus:'transient_failure',retryAfterMs:30000,diagnostic};
     }).finally(() => pending.delete(key));
     pending.set(key, request);
     return request;

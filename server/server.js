@@ -11,6 +11,8 @@ const { parseSearch, createDiscovery } = require('./discovery');
 const { getPlaceImage, getPlaceholder } = require('./imageService');
 const { loadSnapshot } = require('./snapshot');
 const defaultSnapshot = loadSnapshot();
+const {createSearchResults}=require('./search-results');
+const {mapResults}=require('./map-results');
 
 function createApp(overrides = {}) {
   const app = express();
@@ -19,6 +21,7 @@ function createApp(overrides = {}) {
   const keys = overrides.keys || (() => process.env);
   const snapshot = overrides.snapshot === undefined ? defaultSnapshot : overrides.snapshot;
   const discover = overrides.discover || createDiscovery({ osm: overrides.osm || searchPlacesOverpass, foursquare: overrides.foursquare || searchFoursquare, google: overrides.google || searchGoogle, snapshot, keys });
+  const searchResults=createSearchResults(discover,snapshot);
   const venues = new BoundedCache(3000, 600000);
   const detailRequests = new Map();
   async function lookupDetails(provider, providerId) {
@@ -42,14 +45,33 @@ function createApp(overrides = {}) {
     try { params = parseSearch(req.query); }
     catch (error) { return res.status(400).json({ success: false, error: error.message }); }
     try {
-      const payload = await discover(params);
+      const {set,offset}=await searchResults.resolve(params,String(req.query.sort||'nearest'),req.query.cursor);
+      const payload = searchResults.page(set,offset,req.query.pageSize || 40);
       for (const place of payload.results) venues.set(`${place.provider}:${place.providerId}`, place);
       return res.status(payload.status === 'failed' ? 503 : 200).json(payload);
-    } catch {
+    } catch (error) {
+      if(error.status) return res.status(error.status).json({error:error.message});
       return res.status(503).json({ success: false, status: 'failed', mode: 'live', results: [], error: 'Venue providers are temporarily unavailable' });
     }
   }
   for (const route of ['/api/places', '/api/places/search', '/api/places/nearby']) app.get(route, handleSearch);
+  app.get('/api/places/map',async(req,res)=>{
+    try {
+      const {set}=await searchResults.resolve(parseSearch(req.query),String(req.query.sort||'nearest'),undefined,true);
+      const data=mapResults(set,req.query);
+      for(const p of data.places)venues.set(`${p.provider}:${p.providerId}`,p);
+      res.status(set.status==='failed'?503:200).json({...data,places:data.places.map(({tags,...place})=>place),status:set.status,partialCoverage:set.partialCoverage,snapshotDataDate:set.snapshotDataDate});
+    }catch(error){res.status(error.status||503).json({error:error.status?error.message:'Map venues temporarily unavailable'});}
+  });
+  app.get('/api/places/random',async(req,res)=>{
+    try {
+      const {set}=await searchResults.resolve(parseSearch(req.query),String(req.query.sort||'nearest'),undefined,true);
+      if(set.status==='failed') return res.status(503).json({error:'Venue providers are temporarily unavailable'});
+      const result=searchResults.random(set,req.query);
+      if(result.place) venues.set(`${result.place.provider}:${result.place.providerId}`,result.place);
+      res.json(result);
+    }catch(error){res.status(error.status||503).json({error:error.status?error.message:'Venue providers are temporarily unavailable'});}
+  });
 
   app.get('/api/places/details', async (req, res) => {
     const provider = String(req.query.provider || '');
@@ -74,7 +96,7 @@ function createApp(overrides = {}) {
       const venue = venues.get(`${provider}:${providerId}`)?.value || (provider === 'osm' && snapshot?.details(providerId)) || await lookupDetails(provider, providerId);
       return res.json({ success: true, ...await (overrides.image || getPlaceImage)(venue) });
     }
-    catch { return res.json({ success: false, ...getPlaceholder(), photoStatus:'transient_failure' }); }
+    catch { return res.json({ success: false, ...getPlaceholder('venue_lookup_failed'), photoStatus:'transient_failure' }); }
   });
   app.get('/api/places/photo', async (req, res) => {
     const photoRef = String(req.query.photoRef || '');

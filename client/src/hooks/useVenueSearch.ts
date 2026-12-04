@@ -15,5 +15,5 @@ export function useVenueSearch(params: PlacesSearchParams, submitNonce: number) 
     controller.current!.schedule(params, explicit);
     return () => controller.current!.cancel();
   }, [params, submitNonce]);
-  return { response, loading };
+  return { response, loading, loadMore: () => controller.current!.loadMore() };
 }

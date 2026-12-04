@@ -1,0 +1,46 @@
+{
+  "checkedAt": "2026-12-04T14:13:35.293Z",
+  "baseline": {
+    "coordinates": {
+      "lat": 14.5654,
+      "lng": 121.0366,
+      "radius": 5000
+    },
+    "snapshotSha256": "39792bf0a2a64f45e7cedff03cfe800c68d8cbe17dc7e6e3dc86994e4048bc31",
+    "dataDate": "2026-12-03T23:00:51.000Z",
+    "total": 4393,
+    "responseBytes": 3042266,
+    "responseMs": 627.5991999999999,
+    "initialRowRecords": 4393,
+    "initialMarkerRecords": 4393,
+    "measurement": "local HTTP through JSON parsing; record counts from current render inputs, not observed DOM",
+    "liveCalls": 0
+  },
+  "after": {
+    "responseBytes": 28205,
+    "responseMs": 71.59430000000003,
+    "total": 4393,
+    "initialRowRecords": 40,
+    "mapViewport": {
+      "width": 900,
+      "height": 600,
+      "zoom": 15,
+      "bounds": [
+        121.0172880950928,
+        14.552938818852065,
+        121.05591190490725,
+        14.577860476989951
+      ]
+    },
+    "mapResponseBytes": 28960,
+    "mapResponseMs": 8.462499999999864,
+    "initialMapRecords": 113,
+    "individualMarkers": 24,
+    "aggregateMarkers": 89,
+    "mapMatchingVenues": 1035,
+    "completePages": 110,
+    "uniquePagedVenues": 4393,
+    "liveCalls": 0
+  },
+  "measurement": "Local HTTP including JSON parsing. Render counts are component input records, not observed browser DOM/paint. Viewport is modeled, not a manual observation; photos excluded from venue requests."
+}
