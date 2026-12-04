@@ -1,507 +1,143 @@
-// overpass.js - OpenStreetMap data via Overpass API
 const axios = require('axios');
+const { BoundedCache } = require('./cache');
+// Only worldwide mirrors can establish a legitimate empty search.
+const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const rawCache = new BoundedCache(200, 120000);
+const inFlight = new Map();
 
-const NOMINATIM_LOOKUP = 'https://nominatim.openstreetmap.org/lookup';
-const HEADERS = { 'User-Agent': 'FaroApp/2.0 (contact: info@faro.local)' };
-
-const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.osm.ch/api/interpreter',
-];
-
-const OVERPASS_TIMEOUT_MS = 15000;       // raised: parallel race — 15s is total wall-clock max, not per-mirror sequential
-const CACHE_TTL_MS = 120000;             // 2 min: positive result cache
-const NEGATIVE_CACHE_TTL_MS = 90000;    // 90 s: cache zero-result / all-failed outcomes
-const MIRROR_COOLDOWN_MS = 120000;      // 2 min: skip recently-failed mirrors
-const SERVERLESS_RUNTIME = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
-
-// Two-tier cache: raw Overpass results + filtered composite entries
-const rawCache = new Map();
-const filteredCache = new Map();
-// Negative cache: keys that returned zero results or all-mirror failures
-const negativeCache = new Map();
-// Mirror health: tracks recent failures per endpoint (endpoint -> expiresAt)
-const mirrorCooldowns = new Map();
-let lastNominatimCall = 0;
-
-function buildRawCacheKey({ lat, lng, radius, keyword = '' }) {
-  return [lat.toFixed(3), lng.toFixed(3), radius, keyword || ''].join('|');
+function haversine(lat1, lng1, lat2, lng2) {
+  const rad = n => n * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
-
-function buildOverpassQuery({ lat, lng, radius, keyword = '' }) {
-  const amenityFilter = '"amenity"~"^(restaurant|cafe|bar|pub|fast_food|ice_cream)$"';
-  const shopFilter = '"shop"~"^(bakery|coffee)$"';
-  const nameClause = keyword ? `["name"~"${keyword}",i]` : '';
-  return `[out:json][timeout:14];
-(
-  node[${amenityFilter}]${nameClause}(around:${radius},${lat},${lng});
-  way[${amenityFilter}]${nameClause}(around:${radius},${lat},${lng});
-  node[${shopFilter}]${nameClause}(around:${radius},${lat},${lng});
-  way[${shopFilter}]${nameClause}(around:${radius},${lat},${lng});
-);
-out center tags;`;
+function parseCuisineTags(value) {
+  return String(value || '').toLowerCase().split(/[;,]/).map(s => s.trim()).filter(Boolean);
 }
-
-function buildCacheKey({ lat, lng, radius, category = 'all', cuisine = 'all', keyword = '' }) {
-  return [
-    lat.toFixed(3),
-    lng.toFixed(3),
-    radius,
-    category || 'all',
-    cuisine || 'all',
-    keyword || '',
-  ].join('|');
-}
-
-function haversine(lat1, lon1, lat2, lon2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLon = ((lon2 - lon1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLon / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
-}
-
-function parseCuisineTags(cuisineTag) {
-  if (!cuisineTag) return [];
-  return String(cuisineTag)
-    .toLowerCase()
-    .split(/[;,]/)
-    .map(s => s.trim())
-    .filter(Boolean);
-}
-
-function matchesCuisine(placeCuisine, selectedCuisine) {
-  if (!selectedCuisine || selectedCuisine === 'all') return true;
-
-  const tags = parseCuisineTags(placeCuisine);
-  if (tags.length === 0) return null;
-
-  const selected = selectedCuisine.toLowerCase();
-
-  if (selected === 'cafe_bakery') {
-    return tags.some(t =>
-      ['cafe', 'coffee', 'bakery', 'pastry', 'tea', 'cake', 'dessert'].some(k => t.includes(k))
-    );
-  }
-
+function matchesCuisine(value, selected) {
+  if (!selected || selected === 'all') return true;
+  const tags = parseCuisineTags(value);
+  if (!tags.length) return null;
   const aliases = {
-    filipino: ['filipino', 'pinoy'],
-    italian: ['italian', 'pizza', 'pasta'],
-    japanese: ['japanese', 'sushi', 'ramen'],
-    korean: ['korean', 'bbq'],
-    american: ['american', 'burger'],
-    chinese: ['chinese', 'dim_sum', 'dim sum'],
-    mediterranean: ['mediterranean', 'greek', 'lebanese'],
-    mexican: ['mexican', 'taco', 'tex-mex'],
+    filipino: ['filipino', 'pinoy'], italian: ['italian', 'pizza', 'pasta'], japanese: ['japanese', 'sushi', 'ramen'],
+    korean: ['korean'], american: ['american', 'burger'], chinese: ['chinese', 'dim_sum', 'dim sum'],
+    mediterranean: ['mediterranean', 'greek', 'lebanese'], mexican: ['mexican', 'taco', 'tex-mex'],
+    cafe_bakery: ['cafe_bakery', 'cafe', 'coffee', 'bakery', 'pastry', 'tea', 'cake', 'dessert'],
   };
-
-  const needles = aliases[selected] || [selected];
-  return tags.some(tag => needles.some(n => tag.includes(n) || n.includes(tag)));
+  return tags.some(tag => (aliases[selected] || [selected]).some(n => tag === n || tag.startsWith(`${n}_`) || tag.endsWith(`_${n}`)));
 }
-
-
-function matchesCategory(placeCategory, selectedCategory) {
-  if (!selectedCategory || selectedCategory === 'all') return true;
-  return placeCategory === selectedCategory;
+function buildOverpassQuery({ lat, lng, radius, keyword = '', category = 'all' }) {
+  // Escape the literal regex first, then quote it for Overpass QL.
+  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = keyword ? `["name"~${JSON.stringify(escaped)},i]` : '';
+  const allSelectors = [
+    '["amenity"~"^(restaurant|cafe|bar|pub|fast_food|ice_cream|food_court|biergarten)$"]',
+    '["shop"~"^(bakery|coffee|mall)$"]',
+    '["leisure"~"^(park|garden|nature_reserve|recreation_ground)$"]',
+    '["tourism"="viewpoint"]', '["natural"="beach"]',
+  ];
+  const selectors = ({
+    cafe: ['["amenity"="cafe"]', '["shop"="coffee"]'],
+    restaurant: ['["amenity"~"^(restaurant|fast_food|food_court)$"]'],
+    rooftop: ['["amenity"~"^(bar|pub|biergarten)$"]'],
+    dessert: ['["amenity"="ice_cream"]', '["shop"="bakery"]'],
+    mall: ['["shop"="mall"]'],
+    scenic: allSelectors.slice(2),
+  })[category] || allSelectors;
+  return `[out:json][timeout:14];(${selectors.map(s => `nwr${s}${name}(around:${radius},${lat},${lng});`).join('\n')});out center tags;`;
 }
-
-function applyFilters(places, { category, cuisine }) {
-  let filtered = places;
-
-  if (category && category !== 'all') {
-    filtered = filtered.filter(p => matchesCategory(p.category, category));
-  }
-
-  let cuisineDataLimited = false;
-
-  if (cuisine && cuisine !== 'all') {
-    const tagged = filtered.filter(p => parseCuisineTags(p.cuisine).length > 0);
-    const taggedRatio = filtered.length > 0 ? tagged.length / filtered.length : 0;
-
-    console.log('[Overpass] cuisine filter diagnostic:', {
-      selectedCuisine: cuisine,
-      totalBeforeFilter: filtered.length,
-      taggedCount: tagged.length,
-      taggedRatio: taggedRatio.toFixed(2),
-      sampleTags: tagged.slice(0, 10).map(p => p.cuisine),
-    });
-
-    if (taggedRatio < 0.3) {
-      // Sparse tagging: include matches + untagged, exclude clearly conflicting tags
-      cuisineDataLimited = true;
-      filtered = filtered.filter(p => {
-        const match = matchesCuisine(p.cuisine, cuisine);
-        if (match === true) return true;
-        if (match === null) return true;
-        return false;
-      });
-    } else {
-      filtered = filtered.filter(p => matchesCuisine(p.cuisine, cuisine) === true);
-    }
-  }
-
-  return { filtered, cuisineDataLimited };
-}
-
-/** Mark an endpoint as unhealthy for MIRROR_COOLDOWN_MS */
-function recordMirrorFailure(endpoint) {
-  mirrorCooldowns.set(endpoint, Date.now() + MIRROR_COOLDOWN_MS);
-}
-
-/** Order mirrors: healthy ones first, cooldown ones last */
-function orderedMirrors() {
-  const now = Date.now();
-  const healthy = [];
-  const cooling = [];
-  for (const ep of OVERPASS_ENDPOINTS) {
-    const coolUntil = mirrorCooldowns.get(ep) || 0;
-    if (coolUntil > now) {
-      cooling.push(ep);
-    } else {
-      healthy.push(ep);
-    }
-  }
-  console.log('[Overpass] mirror order:', { healthy, cooling: cooling.map(c => `${c} (cooldown ${Math.round((mirrorCooldowns.get(c) - now) / 1000)}s)`) });
-  return [...healthy, ...cooling];
-}
-
-async function requestOverpassMirror(endpoint, params, headers) {
-  const start = Date.now();
-  const resp = await axios.post(endpoint, params, { headers, timeout: OVERPASS_TIMEOUT_MS });
-  const durationMs = Date.now() - start;
-  const elementCount = Array.isArray(resp?.data?.elements) ? resp.data.elements.length : 0;
-  return { resp, endpoint, durationMs, elementCount };
-}
-
-/**
- * Race ALL mirrors in parallel; whichever returns data first wins.
- * Mirrors with a recent failure are still attempted (as last resort) but
- * failures are recorded so they're deprioritised on the next call.
- * Empty-result responses (elementCount === 0) are NOT treated as a win —
- * we continue waiting for another mirror that may have actual data.
- * NOTE: osm.ch genuinely returns 0 elements for many SEA coordinates
- * (confirmed manually for 14.574, 121.028) — it is not a query bug.
- */
 async function fetchOverpassData(query) {
-  const headers = { ...HEADERS, 'Content-Type': 'application/x-www-form-urlencoded' };
-  const params = new URLSearchParams({ data: query }).toString();
-  const requestStart = Date.now();
+  const controllers = ENDPOINTS.map(() => new AbortController());
   const attempts = [];
-
-  const mirrors = orderedMirrors();
-
-  // AbortController-style cancellation: once a winner is found we reject
-  // all other pending promises by resolving a shared signal.
-  let cancelOthers = () => {};
-  const cancelSignal = new Promise((_, reject) => { cancelOthers = () => reject(new Error('cancelled')); });
-
-  const mirrorPromises = mirrors.map(async endpoint => {
+  let empty = null;
+  const requests = ENDPOINTS.map(async (endpoint, i) => {
+    const start = Date.now();
     try {
-      const result = await Promise.race([requestOverpassMirror(endpoint, params, headers), cancelSignal]);
-      const attempt = { mirror: endpoint, status: 'success', durationMs: result.durationMs, elementCount: result.elementCount };
-      attempts.push(attempt);
-      if (result.elementCount === 0) {
-        // Record sparse-data endpoint so we deprioritise next time
-        recordMirrorFailure(endpoint);
-        console.warn('[Overpass] mirror returned 0 elements (sparse data area)', { mirror: endpoint, durationMs: result.durationMs });
-        throw new Error('zero elements');
+      const resp = await axios.post(endpoint, new URLSearchParams({ data: query }).toString(), {
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Faro/2.0' },
+        timeout: 15000, signal: controllers[i].signal,
+      });
+      if (!Array.isArray(resp.data?.elements)) throw Object.assign(new Error('Invalid Overpass response'), { code: 'INVALID_RESPONSE' });
+      if (resp.data.remark) throw Object.assign(new Error('Incomplete Overpass response'), { code: 'OVERPASS_RUNTIME', providerReason: String(resp.data.remark).slice(0, 200) });
+      const result = { elements: resp.data.elements, endpoint, attempts };
+      attempts.push({ mirror: endpoint, status: result.elements.length ? 'results' : 'empty', durationMs: Date.now() - start });
+      if (!result.elements.length) { empty = result; throw new Error('valid_empty'); }
+      return result;
+    } catch (error) {
+      if (error.message !== 'valid_empty' && !controllers[i].signal.aborted) {
+        attempts.push({ mirror: endpoint, status: 'failed', durationMs: Date.now() - start, error: error.code || (error.response ? `HTTP_${error.response.status}` : 'provider_error'), ...(error.providerReason ? { reason: error.providerReason } : {}) });
       }
-      console.log('[Overpass] race winner', { mirror: endpoint, durationMs: result.durationMs, elementCount: result.elementCount, totalMs: Date.now() - requestStart });
-      cancelOthers();
-      return { ...result, attempts };
-    } catch (err) {
-      if (err.message === 'cancelled') throw err; // propagate cancel, don't record as failure
-      attempts.push({ mirror: endpoint, status: 'failed', error: err.message });
-      recordMirrorFailure(endpoint);
-      console.warn(`[Overpass] mirror failed (${endpoint}): ${err.message}`);
-      throw err;
+      throw error;
     }
   });
-
-  try {
-    return await Promise.any(mirrorPromises);
-  } catch {
-    const error = new Error('All Overpass mirrors failed or returned no data');
+  try { return await Promise.any(requests); }
+  catch {
+    if (empty) return empty;
+    const error = new Error('OpenStreetMap is temporarily unavailable');
     error.attempts = attempts;
-    console.warn('[Overpass] all mirrors exhausted', { totalMs: Date.now() - requestStart, attempts });
     throw error;
-  }
+  } finally { controllers.forEach(c => c.abort()); }
 }
-
 function mapOverpassElement(el, searchLat, searchLng) {
   const tags = el.tags || {};
-  const name = tags.name || 'Unnamed place';
-  if (name === 'Unnamed place') return null;
-
-  const latCoord = el.type === 'node' ? el.lat : el.center?.lat;
-  const lngCoord = el.type === 'node' ? el.lon : el.center?.lon;
-  if (latCoord == null || lngCoord == null) return null;
-
-  const address = [
-    tags['addr:housenumber'],
-    tags['addr:street'],
-    tags['addr:city'] || tags['addr:town'] || tags['addr:village'],
-    tags['addr:state'],
-    tags['addr:postcode'],
-  ].filter(Boolean).join(', ');
-
-  let category = 'restaurant';
-  const amenity = tags.amenity;
-  const shop = tags.shop;
-  if (amenity === 'cafe' || shop === 'coffee') category = 'cafe';
-  else if (amenity === 'bar' || amenity === 'pub') category = 'rooftop';
-  else if (amenity === 'ice_cream' || shop === 'bakery') category = 'dessert';
-
-  const cuisine = tags.cuisine || '';
-  const distanceKm = haversine(searchLat, searchLng, latCoord, lngCoord);
-
+  const lat = el.type === 'node' ? el.lat : el.center?.lat;
+  const lng = el.type === 'node' ? el.lon : el.center?.lon;
+  if (!tags.name || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  let category = null;
+  if (tags.shop === 'mall') category = 'mall';
+  else if (['park', 'garden', 'nature_reserve', 'recreation_ground'].includes(tags.leisure) || tags.tourism === 'viewpoint' || tags.natural === 'beach') category = 'scenic';
+  else if (tags.amenity === 'cafe' || tags.shop === 'coffee') category = 'cafe';
+  else if (['bar', 'pub', 'biergarten'].includes(tags.amenity)) category = 'rooftop';
+  else if (tags.amenity === 'ice_cream' || tags.shop === 'bakery') category = 'dessert';
+  else if (['restaurant', 'fast_food', 'food_court'].includes(tags.amenity)) category = 'restaurant';
+  const id = `${el.type}/${el.id}`;
   return {
-    id: `${el.type}/${el.id}`,
-    name,
-    address,
-    lat: latCoord,
-    lng: lngCoord,
-    rating: 4.5,
-    totalRatings: 0,
-    priceLevel: 2,
-    photoUrl: null,
-    types: [category],
-    openNow: true,
-    distance: Math.round(distanceKm * 1000) / 1000,
-    category,
-    cuisine,
-    vibe: 'First Date Friendly',
-    tags,
+    id, provider: 'osm', providerId: id, source: 'OpenStreetMap', providerRefs: [{ provider: 'osm', providerId: id }], verification: 'live',
+    name: tags.name,
+    address: [tags['addr:unit'] ? `Unit ${tags['addr:unit']}` : '', tags.level ? `Level ${tags.level}` : '', tags['addr:housenumber'], tags['addr:street'], tags['addr:city'] || tags['addr:town'] || tags['addr:village'], tags['addr:state'], tags['addr:postcode']].filter(Boolean).join(', '),
+    lat, lng, rating: null, totalRatings: null, priceLevel: null, openNow: tags.opening_hours === '24/7' ? true : null,
+    photoUrl: null, imageUrl: null, imageSource: null,
+    distance: Number.isFinite(searchLat) ? haversine(searchLat, searchLng, lat, lng) : null,
+    category, categories: category ? [category] : [], types: [tags.amenity || tags.shop || tags.leisure || tags.tourism || tags.natural].filter(Boolean),
+    cuisine: tags.cuisine || (category === 'cafe' || tags.shop === 'bakery' ? 'cafe_bakery' : null), occasion: null, vibe: null, tags,
   };
 }
-
-async function searchPlacesOverpass({
-  lat,
-  lng,
-  radius,
-  keyword = '',
-  category = 'all',
-  cuisine = 'all',
-}) {
-  const cacheKey = buildCacheKey({ lat, lng, radius, category, cuisine, keyword });
-  const filteredCached = filteredCache.get(cacheKey);
-  if (
-    filteredCached &&
-    filteredCached.expiresAt > Date.now() &&
-    filteredCached.data.results.length > 0
-  ) {
-    console.log('[Overpass] filtered cache hit', { cacheKey, resultCount: filteredCached.data.results.length });
-    return {
-      ...filteredCached.data,
-      diagnostics: {
-        ...(filteredCached.data.diagnostics || {}),
-        filteredCacheHit: true,
-        serverlessRuntime: SERVERLESS_RUNTIME,
-      },
-    };
-  }
-
-  // Negative cache check: skip the cascade entirely for recently-failed searches
-  const rawKey = buildRawCacheKey({ lat, lng, radius, keyword });
-  const negCached = negativeCache.get(rawKey);
-  if (negCached && negCached.expiresAt > Date.now()) {
-    console.log('[Overpass] negative cache hit — returning empty immediately', { rawKey });
-    return {
-      results: [],
-      cuisineDataLimited: false,
-      diagnostics: {
-        source: 'negative_cache',
-        mirror: null,
-        attempts: negCached.attempts || [],
-        filteredCacheHit: false,
-        rawCacheHit: false,
-        serverlessRuntime: SERVERLESS_RUNTIME,
-      },
-    };
-  }
-
-  console.log('[Overpass] filtered cache miss', { cacheKey });
-  const searchStart = Date.now();
-  const rawCached = rawCache.get(rawKey);
-
-  let results = [];
-  let mirrorUsed = null;
-  let fetchDurationMs = 0;
-  let attempts = [];
-  let filteredCacheHit = false;
-  let rawCacheHit = false;
-
-  if (rawCached && rawCached.expiresAt > Date.now()) {
-    results = rawCached.results;
-    mirrorUsed = rawCached.mirror;
-    fetchDurationMs = 0;
-    attempts = rawCached.attempts || [];
-    rawCacheHit = true;
-    console.log('[Overpass] raw cache hit', { rawKey, resultCount: results.length });
-  } else {
-    console.log('[Overpass] raw cache miss', { rawKey });
-    const seen = new Set();
-
-    try {
-      const query = buildOverpassQuery({ lat, lng, radius, keyword });
-      const fetchResult = await fetchOverpassData(query);
-      const { resp, endpoint, durationMs } = fetchResult;
-      mirrorUsed = endpoint;
-      fetchDurationMs = durationMs;
-      attempts = fetchResult.attempts || [];
-      const elements = resp?.data?.elements || [];
-
-      for (const el of elements) {
-        const place = mapOverpassElement(el, lat, lng);
-        if (!place || seen.has(place.id)) continue;
-        seen.add(place.id);
-        results.push(place);
-      }
-
-      results.sort((a, b) => a.distance - b.distance);
-
-      console.log('[Overpass] raw results fetched', {
-        mirror: endpoint,
-        durationMs,
-        elementCount: elements.length,
-        mappedCount: results.length,
-        cuisineTagsFound: results.map(r => r.tags?.cuisine ?? r.cuisine ?? null),
-      });
-
-      if (results.length > 0) {
-        rawCache.set(rawKey, {
-          results,
-          mirror: endpoint,
-          attempts,
-          expiresAt: Date.now() + CACHE_TTL_MS,
-        });
-      } else {
-        console.warn('[Overpass] empty raw result — not caching (mirror may have failed)');
-      }
-    } catch (e) {
-      console.warn(`[Overpass] search failed: ${e.message}`, {
-        totalMs: Date.now() - searchStart,
-        attempts: e.attempts || attempts,
-      });
-      // Cache the failure so the same search doesn't re-trigger the full cascade
-      negativeCache.set(rawKey, { attempts: e.attempts || attempts, expiresAt: Date.now() + NEGATIVE_CACHE_TTL_MS });
-      return {
-        results: [],
-        cuisineDataLimited: false,
-        diagnostics: {
-          source: 'live_overpass_failed',
-          mirror: null,
-          attempts: e.attempts || attempts,
-          filteredCacheHit: false,
-          rawCacheHit: false,
-          serverlessRuntime: SERVERLESS_RUNTIME,
-        },
-      };
+async function searchPlacesOverpass(params) {
+  const keyFor = category => JSON.stringify([params.lat, params.lng, params.radius, params.keyword || '', category]);
+  const key = keyFor(params.category || 'all');
+  // A successful all-category response can safely serve narrower filters.
+  // Otherwise query only the requested category, without broadening it.
+  let cached = rawCache.get(keyFor('all')) || rawCache.get(key);
+  const rawCacheHit = Boolean(cached);
+  if (!cached) {
+    if (!inFlight.has(key)) {
+      const pending = fetchOverpassData(buildOverpassQuery(params)).then(data => {
+        rawCache.set(key, data); // Cache only valid raw responses; never cache filtered empties as raw empties.
+        return data;
+      }).finally(() => inFlight.delete(key));
+      inFlight.set(key, pending);
     }
+    cached = { value: await inFlight.get(key), at: Date.now() };
   }
-
-  const filterResult = applyFilters(results, { category, cuisine });
-  const payload = {
-    results: filterResult.filtered,
-    cuisineDataLimited: filterResult.cuisineDataLimited,
-    diagnostics: {
-      source: 'live_overpass',
-      mirror: mirrorUsed,
-      attempts,
-      filteredCacheHit,
-      rawCacheHit,
-      serverlessRuntime: SERVERLESS_RUNTIME,
-    },
-  };
-
-  console.log('[Overpass] search complete', {
-    cacheKey,
-    rawKey,
-    mirror: mirrorUsed,
-    fetchDurationMs,
-    totalMs: Date.now() - searchStart,
-    rawCount: results.length,
-    filteredCount: payload.results.length,
-    cuisineDataLimited: payload.cuisineDataLimited,
-    distancesSample: payload.results.slice(0, 5).map(p => ({
-      name: p.name,
-      distanceKm: p.distance,
-      lat: p.lat,
-      lng: p.lng,
-    })),
-  });
-
-  if (payload.results.length > 0) {
-    filteredCache.set(cacheKey, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS });
-  } else {
-    // Cache zero-filtered results negatively so re-searches in the same area
-    // return immediately rather than re-triggering the full mirror cascade.
-    console.warn('[Overpass] empty filtered result — caching negatively for', NEGATIVE_CACHE_TTL_MS / 1000, 's');
-    negativeCache.set(rawKey, { attempts, expiresAt: Date.now() + NEGATIVE_CACHE_TTL_MS });
-  }
-  return payload;
-}
-
-async function getPlaceDetailsOverpass(osmId) {
-  const [osmType, osmNumId] = osmId.split('/');
-  const typeMap = { node: 'N', way: 'W', relation: 'R' };
-  const osmTypeShort = typeMap[osmType] || 'N';
-
-  const now = Date.now();
-  const wait = Math.max(0, 1100 - (now - lastNominatimCall));
-  if (wait > 0) await sleep(wait);
-  lastNominatimCall = Date.now();
-
-  const resp = await axios.get(NOMINATIM_LOOKUP, {
-    params: {
-      osm_ids: `${osmTypeShort}${osmNumId}`,
-      format: 'json',
-      addressdetails: 1,
-      extratags: 1,
-      namedetails: 1,
-    },
-    headers: HEADERS,
-    timeout: 8000,
-  });
-
-  const el = resp.data?.[0];
-  if (!el) throw new Error('OSM element not found');
-
-  const tags = el.extratags || {};
-  const amenity = el.type || 'restaurant';
-
+  const all = cached.value.elements.map(el => mapOverpassElement(el, params.lat, params.lng)).filter(Boolean);
   return {
-    id: osmId,
-    name: el.name || el.namedetails?.name || 'Unnamed place',
-    address: el.display_name?.split(',').slice(0, 3).join(',').trim() || '',
-    lat: parseFloat(el.lat),
-    lng: parseFloat(el.lon),
-    rating: 4.5,
-    totalRatings: 0,
-    priceLevel: 2,
-    photoUrl: null,
-    types: [amenity],
-    openNow: true,
-    distance: null,
-    category: amenity,
-    cuisine: tags.cuisine || '',
-    vibe: 'First Date Friendly',
-    tags,
+    results: all.filter(p => (!params.category || params.category === 'all' || p.category === params.category) && matchesCuisine(p.cuisine, params.cuisine) === true),
+    cuisineDataLimited: Boolean(params.cuisine && params.cuisine !== 'all' && all.some(p => !p.cuisine)),
+    updatedAt: new Date(cached.at).toISOString(),
+    diagnostics: { mirror: cached.value.endpoint, attempts: cached.value.attempts, rawCacheHit },
   };
 }
-
-module.exports = {
-  searchPlacesOverpass,
-  getPlaceDetailsOverpass,
-  parseCuisineTags,
-  matchesCuisine,
-};
+async function getPlaceDetailsOverpass(id) {
+  if (!/^(node|way|relation)\/\d+$/.test(id)) throw new Error('Invalid OpenStreetMap ID');
+  const [type, number] = id.split('/');
+  const data = await fetchOverpassData(`[out:json][timeout:14];${type}(${number});out center tags;`);
+  const el = data.elements.find(item => item.type === type && String(item.id) === number);
+  const place = el && mapOverpassElement(el);
+  if (!place) throw new Error('OpenStreetMap venue not found');
+  return {
+    ...place, phone: place.tags['contact:phone'] || place.tags.phone || null,
+    website: place.tags['contact:website'] || place.tags.website || null,
+    openingHours: place.tags.opening_hours ? [place.tags.opening_hours] : null,
+    photos: [], reviews: [], pros: [], cons: [],
+  };
+}
+module.exports = { searchPlacesOverpass, getPlaceDetailsOverpass, parseCuisineTags, matchesCuisine, haversine, buildOverpassQuery };

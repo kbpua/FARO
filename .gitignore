@@ -4,3 +4,8 @@ server/node_modules/
 dist/
 build/
 .vercel/
+.env
+.env.*
+!.env.local.example
+server/.env
+server/.env.*

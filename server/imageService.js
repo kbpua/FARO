@@ -1,168 +1,53 @@
-// imageService.js - Handles image lookup for places (OSM, Wikimedia, Unsplash, placeholders)
-const fetch = require('node-fetch');
-const cache = new Map();
+const axios = require('axios');
+const { BoundedCache } = require('./cache');
+const { safeUrl } = require('./providers');
+const plain = value => String(value || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+const getPlaceholder = () => ({ imageUrl: null, imageSource: null, imageCaption: 'Photo unavailable' });
 
-const WIKIMEDIA_TIMEOUT_MS = 3500;
-const UNSPLASH_TIMEOUT_MS = 3000;
-const WIKIMEDIA_MIN_INTERVAL_MS = 350;
-const CACHE_TTL_SUCCESS_MS = 60 * 60 * 1000;
-const CACHE_TTL_MISS_MS = 5 * 60 * 1000;
-
-let lastExternalCallAt = 0;
-let externalChain = Promise.resolve();
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function fetchWithTimeout(url, options = {}, timeoutMs = 2500) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
+function createImageService({ get = (url, params) => axios.get(url, { params, timeout: 6000, headers: { 'User-Agent': 'FARO/1.0 (venue discovery)' } }).then(r => r.data) } = {}) {
+  const cache = new BoundedCache(500, 3600000);
+  const pending = new Map();
+  async function resolve(place) {
+    if (['google', 'foursquare'].includes(place.provider) && place.photoUrl && (safeUrl(place.photoUrl) || place.photoUrl.startsWith('/api/places/photo?'))) {
+      return { imageUrl: place.photoUrl, imageSource: place.provider === 'google' ? 'Google' : 'Foursquare', photoAttributions: place.photoAttributions || [] };
+    }
+    if (place.provider !== 'osm') return getPlaceholder();
+    let file = place.tags?.wikimedia_commons;
+    if (!file && /^Q[1-9]\d*$/.test(place.tags?.wikidata || '')) {
+      const id = place.tags.wikidata;
+      const data = await get('https://www.wikidata.org/w/api.php', { action: 'wbgetentities', ids: id, props: 'claims|labels|aliases', languages: 'en', format: 'json' });
+      const item = data.entities?.[id];
+      const claims = item?.claims || {};
+      const values = key => (claims[key] || []).filter(c => c.rank !== 'deprecated').map(c => c.mainsnak?.datavalue?.value).filter(Boolean);
+      const coords = values('P625'), photos = values('P18');
+      const names = [item?.labels?.en?.value, ...(item?.aliases?.en || []).map(a => a.value)].filter(Boolean);
+      // A name alone is never sufficient: require one precise location at this branch.
+      const exact = names.some(n => n.toLowerCase().trim() === place.name.toLowerCase().trim());
+      const c = coords[0];
+      if (!exact || claims.P159?.length || place.tags['brand:wikidata'] === id || coords.length !== 1 || photos.length !== 1 || !c || c.globe !== 'http://www.wikidata.org/entity/Q2' || !Number.isFinite(c.precision) || c.precision > 0.001 || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude) || !Number.isFinite(place.lat) || !Number.isFinite(place.lng) || Math.hypot(c.latitude - place.lat, (c.longitude - place.lng) * Math.cos(place.lat * Math.PI / 180)) * 111320 > 150) return getPlaceholder();
+      file = `File:${photos[0]}`;
+    }
+    if (typeof file !== 'string' || !/^File:[^\n\r|#]+$/i.test(file)) return getPlaceholder();
+    const data = await get('https://commons.wikimedia.org/w/api.php', { action: 'query', titles: file, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: 480, redirects: 1, format: 'json' });
+    const page = Object.values(data.query?.pages || {})[0];
+    const info = page?.imageinfo?.[0], meta = info?.extmetadata;
+    if (!info || !meta) return getPlaceholder();
+    const license = plain(meta.LicenseShortName?.value), licenseUrl = safeUrl(meta.LicenseUrl?.value);
+    // Deliberately narrow license support: unknown, custom and restricted terms are withheld.
+    const reusable = /^(CC BY(?:-SA)? [1-4]\.0|CC0(?: 1\.0)?|Public domain)$/i.test(license);
+    const author = plain(meta.Artist?.value);
+    const imageUrl = safeUrl(info.thumburl), sourceUrl = safeUrl(info.descriptionurl);
+    if (!reusable || !author || !imageUrl || !sourceUrl || (!licenseUrl && !/Public domain/i.test(license)) || plain(meta.Restrictions?.value)) return getPlaceholder();
+    return { imageUrl, imageSource: 'Wikimedia', imageCaption: 'Venue-linked Wikimedia Commons photo', photoCredit: { title: plain(page.title), author, credit: plain(meta.Credit?.value), attribution: plain(meta.Attribution?.value), license, licenseUrl: licenseUrl || 'https://commons.wikimedia.org/wiki/Commons:Public_domain', sourceUrl, changes: 'Resized; not cropped' } };
   }
-}
-
-async function scheduleExternalRequest(label, fn) {
-  const run = externalChain.then(async () => {
-    const now = Date.now();
-    const wait = Math.max(0, WIKIMEDIA_MIN_INTERVAL_MS - (now - lastExternalCallAt));
-    if (wait > 0) await sleep(wait);
-    lastExternalCallAt = Date.now();
-    const started = Date.now();
-    try {
-      const result = await fn();
-      console.log('[ImageLookup] external ok', { label, elapsedMs: Date.now() - started });
-      return result;
-    } catch (err) {
-      console.warn('[ImageLookup] external failed', {
-        label,
-        elapsedMs: Date.now() - started,
-        error: err.message,
-      });
-      throw err;
-    }
-  });
-  externalChain = run.catch(() => {});
-  return run;
-}
-
-function getFromCache(key) {
-  const entry = cache.get(key);
-  if (entry && entry.expiresAt > Date.now()) return entry;
-  cache.delete(key);
-  return null;
-}
-
-function setCache(key, data, ttlMs = CACHE_TTL_SUCCESS_MS) {
-  cache.set(key, { ...data, expiresAt: Date.now() + ttlMs });
-  return data;
-}
-
-function getOSMImage(place) {
-  if (place.tags && place.tags.image) {
-    return { imageUrl: place.tags.image, imageSource: 'OSM' };
-  }
-  return null;
-}
-
-function getWikimediaTagImage(place) {
-  if (place.tags && place.tags.wikimedia_commons) {
-    const url = `https://commons.wikimedia.org/wiki/Special:FilePath/${place.tags.wikimedia_commons}`;
-    return { imageUrl: url, imageSource: 'Wikimedia' };
-  }
-  return null;
-}
-
-async function searchWikimedia(name, cuisine) {
-  const q = encodeURIComponent(`${name} ${cuisine || ''} restaurant`);
-  const url = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${q}&format=json&origin=*`;
-  return scheduleExternalRequest(`wikimedia:${name}`, async () => {
-    const resp = await fetchWithTimeout(
-      url,
-      { headers: { 'User-Agent': 'FaroApp/2.0 (https://faro.local; info@faro.local)' } },
-      WIKIMEDIA_TIMEOUT_MS
-    );
-    if (!resp.ok) {
-      throw new Error(`Wikimedia HTTP ${resp.status}`);
-    }
-    const data = await resp.json();
-    const title = data?.query?.search?.[0]?.title;
-    if (title) {
-      const clean = title.replace(/^File:/i, '');
-      const imgUrl = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(clean)}`;
-      return { imageUrl: imgUrl, imageSource: 'Wikimedia' };
-    }
-    return null;
-  });
-}
-
-async function searchUnsplash(name) {
-  const accessKey = process.env.UNSPLASH_ACCESS_KEY;
-  if (!accessKey) return null;
-  const q = encodeURIComponent(`${name} restaurant`);
-  const url = `https://api.unsplash.com/search/photos?query=${q}&per_page=1&client_id=${accessKey}`;
-  return scheduleExternalRequest(`unsplash:${name}`, async () => {
-    const resp = await fetchWithTimeout(url, {}, UNSPLASH_TIMEOUT_MS);
-    if (!resp.ok) {
-      throw new Error(`Unsplash HTTP ${resp.status}`);
-    }
-    const data = await resp.json();
-    if (data.results?.[0]?.urls?.regular) {
-      return { imageUrl: data.results[0].urls.regular, imageSource: 'Unsplash' };
-    }
-    return null;
-  });
-}
-
-function getPlaceholder(cuisine) {
-  const map = {
-    italian: '\u{1F35D}', japanese: '\u{1F363}', mexican: '\u{1F32E}', chinese: '\u{1F962}', indian: '\u{1F35B}',
-    thai: '\u{1F35C}', american: '\u{1F354}', french: '\u{1F956}', seafood: '\u{1F99E}', vegan: '\u{1F957}',
+  return async function getPlaceImage(place) {
+    const key = `${place.provider}:${place.providerId}`;
+    const hit = cache.get(key);
+    if (hit) return hit.value;
+    if (pending.has(key)) return pending.get(key);
+    const request = resolve(place).catch(getPlaceholder).then(result => { cache.set(key, result); return result; }).finally(() => pending.delete(key));
+    pending.set(key, request);
+    return request;
   };
-  const emoji = map[(cuisine || '').toLowerCase()] || '\u{1F37D}\uFE0F';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><text x="50%" y="50%" font-size="120" text-anchor="middle" dominant-baseline="middle">${emoji}</text></svg>`;
-  const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-  return { imageUrl: dataUri, imageSource: 'placeholder' };
 }
-
-async function getPlaceImage(place) {
-  const cacheKey = `img:${place.id}`;
-  const cached = getFromCache(cacheKey);
-  if (cached) return cached;
-
-  let result = getOSMImage(place);
-  if (result) return setCache(cacheKey, result);
-
-  result = getWikimediaTagImage(place);
-  if (result) return setCache(cacheKey, result);
-
-  try {
-    result = await searchWikimedia(place.name, place.cuisine);
-    if (result) return setCache(cacheKey, result);
-  } catch (err) {
-    console.warn('[ImageLookup] wikimedia search skipped', {
-      placeId: place.id,
-      name: place.name,
-      error: err.message,
-    });
-  }
-
-  try {
-    result = await searchUnsplash(place.name);
-    if (result) return setCache(cacheKey, result);
-  } catch (err) {
-    console.warn('[ImageLookup] unsplash search skipped', {
-      placeId: place.id,
-      name: place.name,
-      error: err.message,
-    });
-  }
-
-  result = getPlaceholder(place.cuisine);
-  return setCache(cacheKey, result, CACHE_TTL_MISS_MS);
-}
-
-module.exports = { getPlaceImage, getPlaceholder };
+module.exports = { createImageService, getPlaceImage: createImageService(), getPlaceholder };

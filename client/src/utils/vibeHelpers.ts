@@ -45,23 +45,6 @@ export function getVibeBadgeColor(vibe?: string): string {
   return 'bg-[#F4E3DC] text-[#5C2619] border-[#E2CCC1]';
 }
 
-export function getDefaultImageForCategory(category?: string): string {
-  if (!category) return 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80';
-  const lower = category.toLowerCase();
-  if (lower.includes('cafe') || lower.includes('coffee')) {
-    return 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=800&q=80';
-  }
-  if (lower.includes('rooftop') || lower.includes('bar') || lower.includes('wine')) {
-    return 'https://images.unsplash.com/photo-1533105079780-92b9be482077?auto=format&fit=crop&w=800&q=80';
-  }
-  if (lower.includes('dessert') || lower.includes('bakery') || lower.includes('ice_cream')) {
-    return 'https://images.unsplash.com/photo-1551024709-8f23befc6f87?auto=format&fit=crop&w=800&q=80';
-  }
-  if (lower.includes('mall')) {
-    return 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80';
-  }
-  if (lower.includes('scenic') || lower.includes('park')) {
-    return 'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=800&q=80';
-  }
-  return 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=800&q=80';
+export function getDefaultImageForCategory(_category?: string | null): string {
+  return `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="100%" height="100%" fill="#F5EFE6"/><text x="50%" y="50%" text-anchor="middle" fill="#6E6258" font-size="22">Photo unavailable</text></svg>')}`;
 }

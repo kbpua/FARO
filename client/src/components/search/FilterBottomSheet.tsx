@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import React from 'react';
 import { useDateStore } from '../../store/useDateStore';
 import { DATE_VIBE_LIST } from '../../utils/vibeHelpers';
@@ -69,6 +70,7 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
     resetFilters,
   } = useDateStore();
 
+  const dialogRef = useDialogFocus(isOpen, onClose);
   if (!isOpen) return null;
 
   const activeFilterCount =
@@ -80,7 +82,7 @@ export const FilterBottomSheet: React.FC<FilterBottomSheetProps> = ({
     (searchRadiusKm !== 5 ? 1 : 0);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-charcoal-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+    <div ref={dialogRef} className="fixed inset-0 z-50 overflow-hidden bg-charcoal-900/40 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       {/* Backdrop */}
       <div className="fixed inset-0" onClick={onClose} />
 

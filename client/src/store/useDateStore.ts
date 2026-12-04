@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { Place, ItineraryStop, VisitedRecord, DateVibe, DateCategory, CuisineCategory, OccasionCategory } from '../types/place';
+import { normalizeStoredVenues } from '../utils/storedVenues';
 
 interface FaroAppState {
   // Location
@@ -199,6 +200,7 @@ export const useDateStore = create<FaroAppState>()(
     {
       name: 'faro_lifestyle_storage_v1',
       storage: createJSONStorage(() => localStorage),
+      merge: (persisted, current) => ({ ...current, ...normalizeStoredVenues((persisted || {}) as Partial<FaroAppState>) }),
       partialize: (state) => ({
         favorites: state.favorites,
         itinerary: state.itinerary,

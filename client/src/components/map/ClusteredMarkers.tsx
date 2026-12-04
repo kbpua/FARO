@@ -5,74 +5,21 @@ import 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.css';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import { Place } from '../../types/place';
-import { formatDistance, getPriceSymbols } from '../../utils/distance';
+import { formatDistance } from '../../utils/distance';
 
-const getCategoryPinStyle = (category?: string) => {
-  const cat = (category || '').toLowerCase();
-  if (cat.includes('cafe') || cat.includes('coffee') || cat.includes('bakery')) {
-    return { icon: '☕', bg: 'bg-[#7A3F20]', pointer: 'bg-[#7A3F20]' };
-  }
-  if (cat.includes('bar') || cat.includes('rooftop') || cat.includes('wine')) {
-    return { icon: '🍸', bg: 'bg-[#7A2E44]', pointer: 'bg-[#7A2E44]' };
-  }
-  if (cat.includes('dessert') || cat.includes('ice_cream') || cat.includes('sweet')) {
-    return { icon: '🧁', bg: 'bg-[#96473D]', pointer: 'bg-[#96473D]' };
-  }
-  return { icon: '🍽️', bg: 'bg-[#8C3A27]', pointer: 'bg-[#8C3A27]' };
-};
+const createDateMarkerIcon = (selected: boolean, hovered: boolean, _price: number | null, _category?: string | null) => L.divIcon({ className: 'custom-marker-icon', html: '<div class="faro-pin ' + (selected || hovered ? 'active' : '') + '"></div>', iconSize: [28, 36], iconAnchor: [14, 34], popupAnchor: [0, -30] });
 
-const createDateMarkerIcon = (
-  isSelected: boolean,
-  isHovered: boolean,
-  priceLevel: number,
-  category?: string
-) => {
-  const price = getPriceSymbols(priceLevel);
-  const sizeClass = isSelected || isHovered ? 'scale-115 z-50' : 'scale-100';
-  const style = getCategoryPinStyle(category);
-
-  const bgClass = isSelected
-    ? 'bg-[#181614] text-white border-2 border-white ring-2 ring-[#753424] shadow-md'
-    : isHovered
-    ? `${style.bg} text-white border-2 border-white shadow-md brightness-115`
-    : `${style.bg} text-white border-2 border-white shadow-sm`;
-
-  const pointerColor = isSelected ? 'bg-[#181614]' : style.pointer;
-
-  const html = `
-    <div style="pointer-events:none" class="transition-all duration-200 transform ${sizeClass} cursor-pointer flex flex-col items-center drop-shadow-sm">
-      <div class="px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-editorial flex items-center gap-1 ${bgClass}">
-        <span class="text-[10px] leading-none">${style.icon}</span>
-        <span>${price}</span>
-      </div>
-      <div class="w-2 h-2 -mt-1 rotate-45 ${pointerColor} border-r border-b border-white"></div>
-    </div>
-  `;
-
-  return L.divIcon({
-    className: 'custom-marker-icon',
-    html,
-    iconSize: [64, 44],
-    iconAnchor: [32, 34],
-    popupAnchor: [0, -26],
-  });
-};
-
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const buildPopupHtml = (place: Place): string => {
-  const photoUrl = place.imageUrl || place.photoUrl;
   const distanceStr = place.distance != null ? formatDistance(place.distance) : '';
-  const photoSection = photoUrl && photoUrl.trim().length > 0
-    ? `<div style="height:100px;overflow:hidden;border-radius:10px 10px 0 0;background:#F5EFE6;">
-         <img src="${photoUrl}" alt="${place.name}" style="width:100%;height:100%;object-fit:cover;" onerror="this.parentElement.style.display='none'" />
-       </div>`
-    : '';
   return `
     <div style="min-width:220px;max-width:260px;font-family:Inter,system-ui,sans-serif;background:#FDFAF6;border-radius:12px;overflow:hidden;">
-      ${photoSection}
+
       <div style="padding:12px 14px 13px;">
-        <div style="font-size:14px;font-weight:700;color:#181614;margin-bottom:3px;line-height:1.35;">${place.name}</div>
-        ${place.address ? `<div style="font-size:11px;color:#6E6258;margin-bottom:6px;line-height:1.4;">${place.address.split(',')[0]}</div>` : ''}
+        <div style="font-size:14px;font-weight:700;color:#181614;margin-bottom:3px;line-height:1.35;">${escapeHtml(place.name)}</div>
+        ${place.address ? `<div style="font-size:11px;color:#6E6258;margin-bottom:6px;line-height:1.4;">${escapeHtml(place.address.split(',')[0])}</div>` : ''}
         ${distanceStr ? `<div style="font-size:12px;color:#753424;font-weight:600;">${distanceStr}</div>` : ''}
+        ${place.priceLevel == null ? '<div style="font-size:11px;color:#6E6258;">Price unavailable</div>' : ''}
       </div>
     </div>
   `;
@@ -136,6 +83,7 @@ export const ClusteredMarkers: React.FC<ClusteredMarkersProps> = ({
     });
 
     places.forEach(place => {
+      if (place.lat == null || place.lng == null) return;
       placesByIdRef.current.set(place.id, place);
 
       const isSelected = selectedPlaceRef.current === place.id;
@@ -155,14 +103,14 @@ export const ClusteredMarkers: React.FC<ClusteredMarkersProps> = ({
         return;
       }
 
-      const marker = L.marker([place.lat, place.lng], { icon });
+      const marker = L.marker([place.lat, place.lng], { icon, title: place.name, alt: place.name });
       marker.bindPopup(buildPopupHtml(place), { maxWidth: 260 });
       marker.on('mouseover', () => onHoverPlace(place.id));
       marker.on('mouseout', () => onHoverPlace(null));
       marker.on('click', () => {
         selectedPlaceRef.current = place.id;
         marker.openPopup();
-        onSelectPlace(place);
+        onSelectPlace(placesByIdRef.current.get(place.id) || place);
       });
 
       markersRef.current.set(place.id, marker);

@@ -13,7 +13,9 @@ const MapCenterUpdater: React.FC<{ lat: number; lng: number; radiusKm: number }>
     const timer = setTimeout(() => {
       map.invalidateSize();
     }, 150);
-    return () => clearTimeout(timer);
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => { clearTimeout(timer); observer.disconnect(); };
   }, [map]);
 
   useEffect(() => {
@@ -77,7 +79,7 @@ export const DateMap: React.FC<{
   );
 
   return (
-    <div className="w-full h-full relative rounded-3xl overflow-hidden shadow-ambient border border-[#D5C9B8] bg-white">
+    <div className="w-full h-full relative overflow-hidden bg-white">
       <MapContainer
         center={center}
         zoom={searchRadiusKm <= 2 ? 16 : 14}
@@ -98,7 +100,7 @@ export const DateMap: React.FC<{
           radiusKm={searchRadiusKm}
         />
 
-        <ZoomControl position="topleft" />
+        <ZoomControl position="topright" />
 
         <Circle
           center={center}

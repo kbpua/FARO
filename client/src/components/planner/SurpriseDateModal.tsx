@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import confetti from 'canvas-confetti';
 import { Place, DateCategory } from '../../types/place';
 import { useDateStore } from '../../store/useDateStore';
-import { getDefaultImageForCategory } from '../../utils/vibeHelpers';
-import { formatPrice, getPriceSymbols, formatDistance } from '../../utils/distance';
+import { VenueImage } from '../places/VenueImage';
+import { formatPrice, formatDistance } from '../../utils/distance';
 import {
   X,
   Sparkles,
@@ -56,7 +56,7 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
       }
 
       // Price filter
-      if (maxPriceFilter > 0 && p.priceLevel > maxPriceFilter) {
+      if (maxPriceFilter > 0 && (p.priceLevel == null || p.priceLevel > maxPriceFilter)) {
         return false;
       }
 
@@ -232,16 +232,9 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
               }`}
             >
               <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden mb-3 bg-[#FAF7F2]">
-                <img
-                  src={
-                    resultPlace.photoUrl ||
-                    getDefaultImageForCategory(resultPlace.category)
-                  }
-                  alt={resultPlace.name}
-                  className="w-full h-full object-cover"
-                />
+                <VenueImage key={resultPlace.id} place={resultPlace} />
                 <div className="absolute top-2 left-2 px-2.5 py-0.5 rounded-full bg-white/90 backdrop-blur-md text-[#7A3E2D] text-[10px] font-semibold tracking-editorial border border-[#EAE4DA]">
-                  {resultPlace.vibe || 'Curated Spot'}
+                  {resultPlace.vibe || resultPlace.category || 'Venue'}
                 </div>
               </div>
 
@@ -252,7 +245,7 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
                   </h4>
                   <div className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#2B2825] bg-[#FDFBF7] px-2 py-0.5 rounded-full border border-[#EAE4DA]">
                     <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span>{resultPlace.rating || '4.8'}</span>
+                    <span>{resultPlace.rating ?? 'Rating unavailable'}</span>
                   </div>
                 </div>
 
@@ -262,9 +255,9 @@ export const SurpriseDateModal: React.FC<SurpriseDateModalProps> = ({
                 </p>
 
                 <div className="flex items-center justify-between text-xs pt-2 border-t border-[#EAE4DA]/80 text-[#6B6560]">
-                  <span>{formatDistance(resultPlace.distance)} away</span>
+                  <span>{formatDistance(resultPlace.distance)}</span>
                   <span className="font-semibold text-[#2B2825]">
-                    {getPriceSymbols(resultPlace.priceLevel)} {formatPrice(resultPlace.priceLevel).split(' ')[1]}
+                    {formatPrice(resultPlace.priceLevel)}
                   </span>
                 </div>
               </div>

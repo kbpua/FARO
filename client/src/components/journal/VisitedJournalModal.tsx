@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import React from 'react';
 import { useDateStore } from '../../store/useDateStore';
 import {
@@ -7,7 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 
-export const VisitedJournalModal: React.FC = () => {
+export const VisitedJournalModal: React.FC<{ onOpenVenue?: () => void }> = ({ onOpenVenue }) => {
   const {
     visitedRecords,
     removeVisitedRecord,
@@ -16,10 +17,11 @@ export const VisitedJournalModal: React.FC = () => {
     setSelectedPlaceId,
   } = useDateStore();
 
+  const dialogRef = useDialogFocus(isVisitedOpen, () => setIsVisitedOpen(false));
   if (!isVisitedOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div ref={dialogRef} className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
       <div
         className="relative w-full max-w-2xl bg-white rounded-3xl overflow-hidden shadow-ambient-modal border border-cream-200 my-8 max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -71,15 +73,16 @@ export const VisitedJournalModal: React.FC = () => {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h4
+                      <button
                         onClick={() => {
                           setIsVisitedOpen(false);
                           setSelectedPlaceId(record.placeId);
+                          onOpenVenue?.();
                         }}
                         className="font-medium text-sm text-charcoal-900 hover:text-terracotta-600 cursor-pointer tracking-editorial"
                       >
-                        {record.placeName}
-                      </h4>
+                        {record.placeName}{record.verification === 'unverified' && <span className="block text-xs font-normal">Unverified saved venue</span>}
+                      </button>
                       <div className="flex items-center gap-3 text-xs text-charcoal-500 mt-0.5 font-normal">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-3.5 h-3.5 text-terracotta-500" />

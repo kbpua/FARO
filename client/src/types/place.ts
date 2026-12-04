@@ -46,53 +46,56 @@ export interface AmbianceOverview {
   dressCode: string;
 }
 
-export type ImageSource = 'OSM' | 'Wikimedia' | 'Unsplash' | 'placeholder';
+export type ImageSource = 'OSM' | 'Wikimedia' | 'Google' | 'Foursquare' | 'placeholder';
 export type PlaceSource = 'OpenStreetMap' | 'Foursquare' | 'Google' | 'Mock';
+export type Provider = 'osm' | 'foursquare' | 'google';
+export type SearchStatus = 'idle' | 'loading' | 'success' | 'failed' | 'no_data';
 
 export interface Place {
   id: string;
+  provider?: Provider;
+  providerId?: string;
+  providerRefs?: { provider: Provider; providerId: string }[];
+  verification?: 'live' | 'unverified';
   name: string;
   address: string;
-  lat: number;
-  lng: number;
-  rating: number;
-  totalRatings: number;
-  priceLevel: number;
+  lat: number | null;
+  lng: number | null;
+  rating: number | null;
+  totalRatings: number | null;
+  priceLevel: number | null;
   photoRef?: string | null;
   photoUrl?: string | null;
   imageUrl?: string | null;
-  imageSource?: ImageSource;
+  imageSource?: ImageSource | null;
+  imageCaption?: string;
+  photoAttributions?: string[];
   source?: PlaceSource;
   types: string[];
-  openNow: boolean;
-  distance?: number;
-  vibe?: string;
-  category?: string;
-  cuisine?: string;
-  occasion?: string;
+  openNow: boolean | null;
+  distance?: number | null;
+  vibe?: string | null;
+  category?: string | null;
+  categories?: string[];
+  cuisine?: string | null;
+  occasion?: string | null;
   ambiancePhotos?: AmbiancePhoto[];
   ambianceOverview?: AmbianceOverview;
 }
 
 export interface Review {
   author: string;
-  rating: number;
+  rating: number | null;
   text: string;
   time?: number;
   profilePhoto?: string;
   relativeTime?: string;
 }
 
-export interface PlaceDetails {
-  id: string;
-  name: string;
-  address: string;
+export interface PlaceDetails extends Place {
   phone?: string | null;
   website?: string | null;
-  rating: number;
-  totalRatings: number;
-  priceLevel: number;
-  openingHours: string[];
+  openingHours: string[] | null;
   photos: string[];
   ambiancePhotos?: AmbiancePhoto[];
   ambianceOverview?: AmbianceOverview;
@@ -119,6 +122,8 @@ export interface VisitedRecord {
   personalRating: number;
   notes: string;
   photoUrl?: string;
+  verification?: 'live' | 'unverified';
+  place?: Place;
 }
 
 export interface GeocodeResult {
@@ -139,3 +144,6 @@ export interface FilterState {
   openOnly: boolean;
   searchKeyword: string;
 }
+
+export interface PhotoCredit { title: string; author: string; credit: string; attribution: string; license: string; licenseUrl: string; sourceUrl: string; changes: string }
+export interface VenuePhoto { imageUrl: string | null; imageSource: ImageSource | null; imageCaption?: string; photoAttributions?: string[]; photoCredit?: PhotoCredit }

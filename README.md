@@ -1,152 +1,81 @@
-# 💖 DateSpot - Anonymous Date Finder Web App (MVP)
+# FARO
 
-A single-page web application that helps users discover romantic cafes, candlelit restaurants, vibrant rooftops, sweet dessert parlors, and scenic date venues based on their current location or searched destination.
+Find real cafes, dining venues, bars, dessert shops, malls and scenic places near a selected location. React/TypeScript, Vite, Tailwind, Leaflet and Zustand power the client; Express provides the API. Favorites, itineraries and personal journals stay in browser localStorage. There are no accounts or server-side journal storage.
 
-**100% Anonymous**: Works completely without user accounts or login. All saved favorites, itineraries, notes, and visited date logs are persisted privately in browser `localStorage`.
+## Run locally
 
----
+Use Node.js 22 and npm. From the repository root:
 
-## 🚀 Quick Start
-
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v18 or higher)
-- [npm](https://www.npmjs.com/)
-
-### 1. Installation
-Install all dependencies for root, server, and client in one step:
-```bash
+```sh
 npm run install:all
-```
-*(Or run `npm install` inside both `server/` and `client/` directories)*
-
-### 2. (Optional) Configure Google Places API Key
-The app runs out-of-the-box with a rich built-in date spot engine and OpenStreetMap Nominatim geocoding. If you have a Google Places API key, create or update `server/.env`:
-```env
-PORT=5000
-GOOGLE_PLACES_API_KEY=your_google_places_api_key_here
-```
-
-### 3. Launch App
-Run both the Express backend API proxy and the Vite React frontend concurrently:
-```bash
 npm start
 ```
-- **Frontend App**: [http://localhost:3000](http://localhost:3000)
-- **Backend API Proxy**: [http://localhost:5000](http://localhost:5000)
 
----
+Frontend: http://localhost:3000. Express: http://localhost:5000. Vite proxies `/api` to port 5000. If you change `PORT`, update the Vite proxy too.
 
-## 🌟 Key Features
+## Providers and credentials
 
-### 📍 Location & Discovery
-- **"Near Me" GPS Locating**: One-click device geolocation via HTML5 Geolocation API.
-- **Address & City Geocoding**: Search any city or neighborhood (e.g. *Manila, Tokyo, Paris, New York, London*) powered by OpenStreetMap Nominatim.
-- **Quick City Presets**: One-tap jump to popular destinations.
-- **Search Radius Control**: Interactive slider from 1 km (walking distance) to 25 km (scenic drive).
+OpenStreetMap discovery works without a key. Copy `.env.local.example` to **root `.env.local`**, which is ignored by Git. Keep real keys there or in deployment environment variables. This older checkout also contains a tracked `server/.env`; do not put credentials in that tracked file. The server loads root `.env.local`, root `.env`, then `server/.env`, without overriding existing environment variables.
 
-### ✨ Date Vibe & Category Filtering
-- **Romantic Vibe Tags**:
-  - *First Date Friendly*
-  - *Cozy & Quiet*
-  - *Romantic & Dimly Lit*
-  - *Lively & Fun*
-  - *Scenic View*
-  - *Budget-Friendly ($)*
-  - *Special Occasion ($$$)*
-- **Categories**: Cafes & Coffee, Romantic Dining, Rooftops & Bars, Desserts & Sweets, Mall & Casual, Scenic & Parks.
-- **Multi-Level Filters**: Price level ($ - $$$$), Minimum rating (4.0+, 4.5+), and Open Now filter.
-
-### 🗺️ Interactive Leaflet Map & Split View
-- Free, zero-API-key Leaflet maps with React-Leaflet.
-- Custom romantic price & glowing pin markers.
-- View modes: Split View, Map Only, and List Only.
-- Hover & selection synchronization between map pins and cards.
-
-### 🔍 Comprehensive Place Details
-- High-res photo gallery with carousel navigation.
-- **Extracted Pros & Cons**: Automatic sentiment extraction from reviews (e.g. *"Great cozy atmosphere"*, *"Delicious pasta"*, *"Can get crowded on weekends"*).
-- Verified Google rating & total ratings count.
-- Full weekday opening hours table and current open/closed status.
-- Direct 1-tap Google Maps directions link and clickable phone dialer (`tel:`).
-
-### 📅 Multi-Stop Date Planner / Itinerary Builder
-- Assemble a 2 or 3-step date schedule (e.g., *5:00 PM Coffee* ➔ *7:00 PM Dinner* ➔ *9:00 PM Gelato*).
-- Reorder stops with Move Up / Move Down buttons.
-- Add private notes for each stop (e.g. *"Reserved window table"*).
-- **One-Click Share / Copy**: Copies a formatted date itinerary to the clipboard with emoji accents and Google Maps links.
-
-### 🎲 "Surprise Date" Roulette
-- Can't decide where to go? Spin the Date Roulette with sound & confetti animations!
-- Filter by specific date vibe or spin across all categories.
-
-### 📖 Anonymous Visited Date Journal & Notes
-- Save date spots to Favorites with one tap.
-- Log date visits with personal 1-5 star ratings, date visited, and private memories stored in browser `localStorage`.
-
----
-
-## 🛠️ Architecture & Tech Stack
-
-```
-DateApp/
-├── server/
-│   ├── server.js            # Express proxy with 4 endpoints & fallback generator
-│   ├── mockData.js          # Curated date spot database with Unsplash photos & pros/cons
-│   ├── package.json
-│   └── .env.example
-├── client/
-│   ├── src/
-│   │   ├── components/      # Navbar, Hero, SearchBar, DateMap, PlaceCard, Modals, Itinerary
-│   │   ├── store/           # Zustand store with persist middleware for localStorage
-│   │   ├── services/        # Axios API client
-│   │   ├── types/           # TypeScript domain types
-│   │   ├── hooks/           # useGeolocation, useDebounce
-│   │   ├── utils/           # distance, formatters, vibeHelpers
-│   │   ├── App.tsx          # Main single-page application
-│   │   └── main.tsx
-│   ├── vite.config.ts       # Vite proxy to backend port 5000
-│   └── tailwind.config.js   # Romantic color theme and design tokens
-└── package.json             # Root orchestrator with concurrently
+```dotenv
+PORT=5000
+FOURSQUARE_API_KEY=
+FOURSQUARE_PREMIUM=false
+GOOGLE_PLACES_API_KEY=
 ```
 
-### Backend Endpoints
-1. `GET /api/places/nearby?lat=...&lng=...&radius=...&type=...&keyword=...`
-2. `GET /api/places/details?placeId=...`
-3. `GET /api/places/photo?photoRef=...`
-4. `GET /api/geocode?address=...`
-5. `GET /api/health`
+- **OSM:** worldwide Overpass mirrors at overpass-api.de and overpass.private.coffee. Queries cover nodes, ways and relations, including `shop=mall`, parks, gardens, nature reserves, recreation grounds, viewpoints and beaches. Category-specific requests use narrower selectors unless an all-category response is already cached. Only named places with real coordinates are returned. A name search is escaped as literal text. Open status is unknown unless confirmed (OSM `24/7` is supported; other opening-hours expressions are displayed without guessing the current status).
+- **Foursquare:** optional backup using the current Places API (`places-api.foursquare.com`, version `2025-06-17`) and a Bearer service API key. Pro fields are requested by default. Set `FOURSQUARE_PREMIUM=true` only when your account can access ratings, price, hours, photos and tips. A Pro-only response can legitimately lack that metadata. See [Foursquare setup and API reference](https://docs.foursquare.com/fsq-developers-places/reference/place-search).
+- **Google:** optional backup using **Places API (New)**, including Nearby/Text Search, Place Details and Photo Media. Enable that API and billing for the server-side key. An older Legacy-only key may need reconfiguration. See [Google Places API setup](https://developers.google.com/maps/documentation/places/web-service/get-api-key).
 
----
+Venue photos load lazily, independently of search, with no paid key or new account required for Wikimedia Commons. OSM `wikimedia_commons=File:...` links resolve through Commons imageinfo to a small thumbnail and file credit/license/source. Wikidata P18 is used only for a single image on an exact-name item with one precise coordinate within 150 m of the venue; ambiguous items are skipped. Ordinary OSM image URLs, category links, stock photos and name-only matches are never used. Supported reuse terms are CC BY, CC BY-SA, CC0 and public domain with identifiable authorship; unknown or restricted terms are withheld. Photos are resized without cropping. Expand the photo credit to see attribution, source and license links. Configured provider photos retain their provider attribution. Rows without a usable photo stay compact; details say **Photo unavailable**. The bounded image cache and in-flight request sharing avoid duplicate lookups.
+
+## Search behavior and reliability
+
+1. Search OSM and apply the requested category, cuisine, radius, rating, price, open status, occasion and vibe filters.
+2. If fewer than five usable unique venues remain, try configured Foursquare, then Google if still needed. Apply the same supported metadata filters to each provider's results before merging.
+3. Deduplicate exact provider IDs and conservatively match the same name/address at nearby entrances. Keep original provider IDs in `providerRefs`. Different chain branches and units are retained; ambiguous duplicates can remain rather than risk deleting a real branch.
+4. Return venue records immediately after search providers finish. Optional image requests never block the search response. The client debounces edits and has one request path for explicit submission and retry; superseded responses are ignored.
+
+The requested radius and filters never widen automatically. Unknown scalar metadata is `null`, including rating, rating count, price and opening status. An Open Now filter requires `true`; price and rating filters require known values. Cuisine matching requires source tags/types, not guesses based on the venue's name. Occasion and subjective vibe metadata is rarely supplied by these providers, so those filters can return no matches. Price-based vibes use known prices. No ambiance, reviews, hours, ratings or prices are invented.
+
+Searches distinguish results, successful empties and provider failures. A failed provider cannot prove there are no matching places. Partial failures are disclosed. Failures offer retry without changing the search.
+
+Caches are bounded and process-local: up to 200 raw OSM responses for two minutes, 100 equivalent-search snapshots for ten minutes (fresh for two), 3,000 venue records for lazy images for ten minutes, and 500 image resolutions for one hour. Raw successful empty responses are separate from failures. Filtered empties never poison another cuisine/category search. Concurrent equivalent requests share an in-flight request. Worldwide mirrors race; pending HTTP requests are aborted after a winner. Region-only mirrors are not used to establish an empty search.
+
+During a provider outage, a recent successful equivalent search can be reused with a visible **last updated** timestamp. The browser also retains at most 20 successful searches for ten minutes for network failures. These caches do not survive process/browser reloads and are not shared across serverless instances. Provider result limits (50 Foursquare / 20 Google per request) mean search is not exhaustive.
+
+Details use the venue's `provider` and original `providerId`; OSM IDs include their element type, e.g. `relation/123`. Failed details return **Additional details unavailable**. The UI retains the search result's real name, address and coordinates and clears the previous venue's details. Legacy `mock_place_` favorites, itinerary entries and journal records remain saved and are labeled **unverified**. User notes, personal ratings, dates and stop notes are preserved. Legacy records never enter live search results or provider lookups. `server/mockData.js` is retained only as historical fixture data and is not imported at runtime.
+
+## API
+
+- `GET /api/places` (aliases `/api/places/search`, `/api/places/nearby`): `lat`, `lng`, `radius` in meters (1–25,000), `category`, `cuisine`, `occasion`, `vibe`, `minRating`, comma-separated `priceLevels`, `onlyOpenNow`, `keyword`.
+- `GET /api/places/details?provider=osm&providerId=relation%2F123` (also `foursquare` and `google`). Never falls through to another provider or generated data.
+- `GET /api/places/image?provider=osm&providerId=node%2F123`: optional lazy image for a recently returned venue, or an explicit null image when unavailable.
+- `GET /api/places/photo?photoRef=...`: Google photo media proxy; the API key stays on the server.
+- `GET /api/geocode?address=...`: Nominatim geocoding.
+- `GET /api/health`: server status and booleans indicating configured providers; never includes credentials.
+
+Search responses include `status: results | empty | failed | stale`, `results`, `providers`, `updatedAt`, `degraded`, `stale` and provider diagnostics. Failures return HTTP 503; valid empty searches return HTTP 200. Unknown hours are `null`; absent photo/review collections are empty arrays. Invalid searches return HTTP 400.
+
+## Verification
+
+```sh
+npm run typecheck --prefix client
+npm test --prefix client
+npm test --prefix server
+npm run build --prefix client
+node server/check-live.js
+```
+
+The automated suites use controlled responses at the HTTP API boundary and test search success, empty data, outages, filtered fallback, unknown metadata, deduplication, provider-specific details, stale-cache isolation/expiry, Overpass selectors and mirror failures. Client tests exercise debounce/submission/retry, cancellation/late responses, snapshot expiry and preservation of legacy saved records. They do not require real provider credentials.
+
+Photo tests cover Commons attribution and license validation, absent/broken links, ambiguous Wikidata items, shared lookups, provider attribution and saved-venue lookup after search-cache expiry. For isolated manual UI checks, run `node server/preview-discovery.js` after building and open `http://127.0.0.1:5056`. This test-only harness supplies three clearly labeled fixtures, delays photos four seconds, and accepts `empty` or `outage` as search keywords. It is not connected to production search.
+
+Verification on 2026-12-04: TypeScript, production build, 17 backend tests and 6 client tests passed. Live Commons API access returned HTTP 403; no live Commons venue photo was verified. Desktop/mobile end-to-end interaction checks remain unverified because browser control was interrupted by user activity and screenshot capture did not reliably match the target window. Automated checks cover rendering and store/search/API behavior, not browser layout or image decoding.
+
+`check-live.js` measures API time to first venue records, unique matching venues, and providers for all venues, malls and Korean cuisine within 5 km of SM Megamall (14.5844, 121.0568). It prints diagnostics/metrics and records them in `server/live-check-results.json`, never credentials. Failed searches record unknown coverage and time to first results as `null`, alongside the measured failure-response time. Network failures and missing keys must not be interpreted as zero venue coverage.
 
 ## Deploy on Vercel
 
-This repo is configured to deploy as:
-- **Frontend**: Vite static build from `client/dist`
-- **Backend**: Express API as Vercel Serverless Function via `api/[...path].js`
-
-### 1) Push this repo to GitHub
-Commit current changes, then push to a GitHub repository.
-
-### 2) Import project in Vercel
-- Go to [Vercel](https://vercel.com/new)
-- Import your GitHub repository
-- Keep Root Directory as the repository root (`DateApp`)
-
-### 3) Environment Variables
-Add these in Vercel Project Settings → Environment Variables:
-- `FOURSQUARE_API_KEY` (optional)
-- `GOOGLE_PLACES_API_KEY` (optional)
-- `UNSPLASH_ACCESS_KEY` (optional)
-
-### 4) Deploy
-Vercel will use `vercel.json`:
-- `installCommand`: `npm run install:all`
-- `buildCommand`: `npm run build`
-- `outputDirectory`: `client/dist`
-- routes `/api/*` to serverless Express and all other routes to SPA `index.html`
-
-### 5) Verify
-After deploy:
-- App home loads on your Vercel domain
-- API health works at: `/api/health`
-- Search works at: `/api/places`
+`vercel.json` builds `client/dist` and serves the Express app through `api/[...path].js`, with a 60-second function limit. Set optional provider credentials in Vercel environment variables. No keys belong in frontend code or tracked configuration. Verify `/api/health` and `/api/places` after deployment.

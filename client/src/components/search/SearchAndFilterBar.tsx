@@ -1,21 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import {
-  Search,
-  MapPin,
-  SlidersHorizontal,
-  Navigation,
-  Layers,
-  Map as MapIcon,
-  List as ListIcon,
-  Sparkles,
-  Coffee,
-  UtensilsCrossed,
-  Wine,
-  Cake,
-  Building2,
-  ChevronRight,
-  Utensils,
-} from 'lucide-react';
+import { Search, MapPin, SlidersHorizontal, Navigation, Sparkles, Coffee, UtensilsCrossed, Wine, Cake, Building2, Trees } from 'lucide-react';
 import { useDateStore } from '../../store/useDateStore';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useDebounce } from '../../hooks/useDebounce';
@@ -26,10 +10,12 @@ import { FilterBottomSheet } from './FilterBottomSheet';
 import { POPULAR_DATE_HUBS, RecommendedLocation, getMatchingRecommendations } from '../../utils/recommendedLocations';
 
 const MINIMAL_CATEGORIES: { id: DateCategory; label: string; icon: React.FC<{ className?: string }> }[] = [
-  { id: 'cafe', label: 'Coffee', icon: Coffee },
-  { id: 'restaurant', label: 'Dining', icon: UtensilsCrossed },
+  { id: 'cafe', label: 'Cafes', icon: Coffee },
+  { id: 'restaurant', label: 'Restaurants', icon: UtensilsCrossed },
   { id: 'rooftop', label: 'Bars', icon: Wine },
-  { id: 'dessert', label: 'Dessert', icon: Cake },
+  { id: 'dessert', label: 'Desserts', icon: Cake },
+  { id: 'mall', label: 'Malls', icon: Building2 },
+  { id: 'scenic', label: 'Parks & scenic', icon: Trees },
 ];
 
 const CUISINE_LIST: { id: CuisineCategory; label: string }[] = [
@@ -62,19 +48,20 @@ export const SearchAndFilterBar: React.FC<{
     selectedPriceLevels,
     onlyOpenNow,
     searchRadiusKm,
-    setSearchRadiusKm,
+
     activeViewMode,
     setActiveViewMode,
   } = useDateStore();
 
   const [addressInput, setAddressInput] = useState('');
+  const [locationError, setLocationError] = useState('');
   const [isGeocoding, setIsGeocoding] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [geocodeSuggestions, setGeocodeSuggestions] = useState<GeocodeResult[]>([]);
   const [isLoadingSuggestions, setIsLoadingSuggestions] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const { searchKeyword, setSearchKeyword, setIsSurpriseOpen } = useDateStore();
 
   const debouncedAddressInput = useDebounce(addressInput, 300);
   const { getCurrentLocation, loading: isGpsLoading } = useGeolocation();
@@ -136,18 +123,19 @@ export const SearchAndFilterBar: React.FC<{
   }, []);
 
   const handleUseGps = async () => {
+    setLocationError('');
     try {
       const coords = await getCurrentLocation();
       setUserLocation(coords);
       setSelectedLocation({
         lat: coords.lat,
         lng: coords.lng,
-        name: 'Near Current Location',
+        name: 'Current location',
       });
       setIsDropdownOpen(false);
       onSearchSubmit();
     } catch {
-      // Handled silently
+      setLocationError('Location unavailable. Search for a location instead.');
     }
   };
 
@@ -157,7 +145,7 @@ export const SearchAndFilterBar: React.FC<{
       lng: rec.lng,
       name: rec.name,
     });
-    setSearchRadiusKm(2);
+
     setAddressInput('');
     setIsDropdownOpen(false);
     onSearchSubmit();
@@ -175,6 +163,7 @@ export const SearchAndFilterBar: React.FC<{
       return;
     }
 
+    setLocationError('');
     setIsGeocoding(true);
     try {
       const result = await geocodeAddress(addressInput);
@@ -187,303 +176,25 @@ export const SearchAndFilterBar: React.FC<{
         setAddressInput('');
         setIsDropdownOpen(false);
         onSearchSubmit();
-      }
+      } else setLocationError('Location lookup unavailable or no match found. Try again.');
     } finally {
       setIsGeocoding(false);
     }
   };
 
-  const toggleCategory = (catId: DateCategory) => {
-    if (selectedCategory === catId) {
-      setSelectedCategory('all');
-    } else {
-      setSelectedCategory(catId);
-    }
-  };
-
-  const toggleCuisine = (cuisineId: CuisineCategory) => {
-    if (selectedCuisine === cuisineId) {
-      setSelectedCuisine('all');
-    } else {
-      setSelectedCuisine(cuisineId);
-    }
-  };
-
   const matchedRecommendations = getMatchingRecommendations(addressInput);
 
-  return (
-    <div className="w-full bg-[#FAF7F2] border-b border-[#E0D7C9] py-3.5 sticky top-16 z-30 shadow-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-3">
-        {/* Top Search Input with Autocomplete Dropdown & View Mode Switcher */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          <div className="relative flex-1" ref={dropdownRef}>
-            <form
-              onSubmit={handleAddressSearch}
-              className="w-full flex items-center bg-[#F5EFE6] hover:bg-white focus-within:bg-white focus-within:border-[#753424] focus-within:ring-2 focus-within:ring-[#753424]/20 border border-[#CCC1B0] rounded-full px-4 py-2 transition-all shadow-ambient"
-            >
-              <div className="w-4 h-4 flex items-center justify-center shrink-0 mr-3 text-[#753424]">
-                <MapPin className="w-4 h-4 stroke-[2.2]" />
-              </div>
-              <input
-                ref={inputRef}
-                type="text"
-                value={addressInput}
-                onChange={(e) => {
-                  setAddressInput(e.target.value);
-                  setIsDropdownOpen(true);
-                }}
-                onFocus={() => setIsDropdownOpen(true)}
-                placeholder={selectedLocation.name || 'Search city, area, or mall (e.g. SM Megamall, BGC)...'}
-                className="w-full bg-transparent text-xs sm:text-sm text-[#181614] placeholder:text-[#7A7167] focus:outline-none font-medium selection:bg-[#E7C8BB] selection:text-[#181614]"
-              />
-              {addressInput.trim() ? (
-                <button
-                  type="submit"
-                  disabled={isGeocoding}
-                  className="w-7 h-7 rounded-full bg-[#753424] hover:bg-[#5C2619] text-[#FAF7F2] flex items-center justify-center shrink-0 ml-2 transition-colors shadow-xs"
-                  title="Search location"
-                >
-                  <Search className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleUseGps}
-                  disabled={isGpsLoading}
-                  className="text-[#635B53] hover:text-[#753424] shrink-0 p-1 ml-1 transition-colors"
-                  title="Use current location"
-                >
-                  <Navigation className={`w-3.5 h-3.5 ${isGpsLoading ? 'animate-spin text-[#753424]' : ''}`} />
-                </button>
-              )}
-            </form>
-
-            {/* Recommendations Dropdown */}
-            {isDropdownOpen && (
-              <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl shadow-ambient-modal border border-[#D5C9B8] overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-200 max-h-[380px] overflow-y-auto">
-                <div className="p-3 bg-[#F5EFE6] border-b border-[#E0D7C9] flex items-center justify-between">
-                  <span className="text-[11px] font-bold uppercase tracking-caps text-[#4D4640] flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-[#753424]" />
-                    <span>{addressInput.trim() ? 'Matching Hubs & Locations' : 'Popular Spots & Malls'}</span>
-                  </span>
-                  <span className="text-[10px] text-[#635B53] font-medium">Direct focus on local spots</span>
-                </div>
-
-                <div className="p-1.5 divide-y divide-[#F5EFE6]">
-                  {isLoadingSuggestions && addressInput.trim().length >= 2 && (
-                    <div className="p-3 text-xs text-[#635B53] font-medium">Searching locations...</div>
-                  )}
-
-                  {geocodeSuggestions.length > 0 && (
-                    <>
-                      <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-caps text-[#635B53]">
-                        Location suggestions
-                      </div>
-                      {geocodeSuggestions.map((suggestion, idx) => (
-                        <button
-                          key={`${suggestion.lat}-${suggestion.lng}-${idx}`}
-                          type="button"
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => handleSelectGeocodeSuggestion(suggestion)}
-                          className="w-full text-left p-3 rounded-xl hover:bg-[#F8F4ED] transition-all flex items-center gap-3 group"
-                        >
-                          <div className="w-8 h-8 rounded-xl bg-[#F4E3DC] text-[#753424] flex items-center justify-center shrink-0">
-                            <MapPin className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-sm text-[#181614] group-hover:text-[#753424] transition-colors truncate">
-                              {suggestion.displayName.split(',')[0]}
-                            </div>
-                            <div className="text-[11px] text-[#4D4640] mt-0.5 line-clamp-1 font-medium">
-                              {suggestion.displayName}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </>
-                  )}
-
-                  {matchedRecommendations.map((hub) => (
-                    <button
-                      key={hub.id}
-                      type="button"
-                      onClick={() => handleSelectRecommendation(hub)}
-                      className="w-full text-left p-3 rounded-xl hover:bg-[#F8F4ED] transition-all flex items-center justify-between group"
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="w-8 h-8 rounded-xl bg-[#EDE4D6] group-hover:bg-[#F4E3DC] text-[#753424] flex items-center justify-center shrink-0 mt-0.5 transition-colors">
-                          <Building2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-[#181614] group-hover:text-[#753424] transition-colors leading-tight">
-                            {hub.name}
-                          </div>
-                          <div className="text-[11px] text-[#4D4640] mt-0.5 line-clamp-1 font-medium">
-                            {hub.subtitle}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0 ml-2">
-                        <span className="hidden sm:inline-block text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F5EFE6] text-[#753424] border border-[#D5C9B8]">
-                          {hub.tag}
-                        </span>
-                        <ChevronRight className="w-4 h-4 text-[#B5A997] group-hover:text-[#753424] transition-colors" />
-                      </div>
-                    </button>
-                  ))}
-
-                  {/* Custom Geocode option */}
-                  {addressInput.trim() && (
-                    <button
-                      type="button"
-                      onClick={handleAddressSearch}
-                      className="w-full text-left p-3 rounded-xl hover:bg-[#F8F4ED] transition-all flex items-center gap-3 text-xs font-bold text-[#753424]"
-                    >
-                      <div className="w-8 h-8 rounded-xl bg-[#F4E3DC] text-[#753424] flex items-center justify-center shrink-0">
-                        <Search className="w-4 h-4" />
-                      </div>
-                      <div className="flex-1 truncate">
-                        <span>Search custom location: </span>
-                        <strong className="underline">"{addressInput}"</strong>
-                      </div>
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Segmented Control for Split / List / Map */}
-          <div className="hidden lg:flex items-center bg-[#E8DFD2] p-1 rounded-full border border-[#CCC1B0] shadow-2xs">
-            <button
-              onClick={() => setActiveViewMode('split')}
-              className={`px-3.5 py-1.5 rounded-full text-xs tracking-editorial inline-flex items-center gap-1.5 transition-all duration-200 ${
-                activeViewMode === 'split'
-                  ? 'bg-white text-[#181614] font-bold shadow-xs'
-                  : 'text-[#4D4640] hover:text-[#181614] font-semibold'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0" />
-              <span>Split</span>
-            </button>
-            <button
-              onClick={() => setActiveViewMode('list')}
-              className={`px-3.5 py-1.5 rounded-full text-xs tracking-editorial inline-flex items-center gap-1.5 transition-all duration-200 ${
-                activeViewMode === 'list'
-                  ? 'bg-white text-[#181614] font-bold shadow-xs'
-                  : 'text-[#4D4640] hover:text-[#181614] font-semibold'
-              }`}
-            >
-              <ListIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>List</span>
-            </button>
-            <button
-              onClick={() => setActiveViewMode('map')}
-              className={`px-3.5 py-1.5 rounded-full text-xs tracking-editorial inline-flex items-center gap-1.5 transition-all duration-200 ${
-                activeViewMode === 'map'
-                  ? 'bg-white text-[#181614] font-bold shadow-xs'
-                  : 'text-[#4D4640] hover:text-[#181614] font-semibold'
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Map</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Categories Bar & Filter Action */}
-        <div className="flex items-center justify-between gap-3">
-          {/* Category Chips with rich deep mahogany active state */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-none">
-            {/* All Spots Pill */}
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('all')}
-              className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs tracking-editorial transition-all whitespace-nowrap border ${
-                selectedCategory === 'all'
-                  ? 'bg-[#5C2619] text-[#FAF7F2] border-[#5C2619] font-bold shadow-md ring-1 ring-[#5C2619]'
-                  : 'bg-white hover:bg-[#F2EAE0] text-[#231F1C] border-[#CCC1B0] font-medium shadow-xs'
-              }`}
-            >
-              <Sparkles className={`w-3.5 h-3.5 shrink-0 ${selectedCategory === 'all' ? 'text-[#FAF7F2]' : 'text-[#753424]'}`} />
-              <span>All Spots</span>
-            </button>
-
-            {/* Category Pills */}
-            {MINIMAL_CATEGORIES.map((cat) => {
-              const isSelected = selectedCategory === cat.id;
-              const IconComponent = cat.icon;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => toggleCategory(cat.id)}
-                  className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs tracking-editorial transition-all whitespace-nowrap border ${
-                    isSelected
-                      ? 'bg-[#5C2619] text-[#FAF7F2] border-[#5C2619] font-bold shadow-md ring-1 ring-[#5C2619]'
-                      : 'bg-white hover:bg-[#F2EAE0] text-[#231F1C] border-[#CCC1B0] font-medium shadow-xs'
-                  }`}
-                >
-                  <IconComponent className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-[#FAF7F2]' : 'text-[#635B53]'}`} />
-                  <span>{cat.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Filter Trigger Button */}
-          <button
-            type="button"
-            onClick={() => setIsFilterOpen(true)}
-            className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs tracking-editorial border transition-all shrink-0 shadow-xs ${
-              activeFiltersCount > 0
-                ? 'bg-[#F4E3DC] text-[#5C2619] border-[#753424] font-bold'
-                : 'bg-white hover:bg-[#F2EAE0] text-[#231F1C] border-[#CCC1B0] font-semibold'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#753424] shrink-0 stroke-[2.2]" />
-            <span>Filters</span>
-            {activeFiltersCount > 0 && (
-              <span className="w-4 h-4 rounded-full bg-[#5C2619] text-[#FAF7F2] text-[10px] flex items-center justify-center font-bold shrink-0">
-                {activeFiltersCount}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* Cuisine Filter Row with High Contrast */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-0.5">
-          <span className="text-[11px] font-bold text-[#4D4640] uppercase tracking-caps flex items-center gap-1 shrink-0 mr-1.5">
-            <Utensils className="w-3 h-3 text-[#753424]" />
-            <span>Cuisines:</span>
-          </span>
-          {CUISINE_LIST.map((c) => {
-            const isActive = selectedCuisine === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => toggleCuisine(c.id)}
-                className={`inline-flex items-center justify-center px-3 py-1 rounded-full text-[11px] tracking-editorial transition-all whitespace-nowrap border shrink-0 ${
-                  isActive
-                    ? 'bg-[#5C2619] text-[#FAF7F2] border-[#5C2619] font-bold shadow-xs'
-                    : 'bg-white hover:bg-[#F2EAE0] text-[#2B2520] border-[#CCC1B0] font-medium shadow-2xs'
-                }`}
-              >
-                <span>{c.label}</span>
-              </button>
-            );
-          })}
-        </div>
+  return <div className="discovery-toolbar">
+    <div className="search-tools">
+      <div className="location-control" ref={dropdownRef} onKeyDown={e => { if (e.key === 'Escape') setIsDropdownOpen(false); }}>
+        <button className="toolbar-button location-button" aria-expanded={isDropdownOpen} onClick={() => setIsDropdownOpen(!isDropdownOpen)}><MapPin size={18} /><span>Near {selectedLocation.name.replace(/^Near /i, '')}</span></button>
+        {isDropdownOpen && <div className="location-menu">{locationError && <p role="alert">{locationError}</p>}<form onSubmit={handleAddressSearch}><input autoFocus aria-label="Search location" value={addressInput} onChange={e => setAddressInput(e.target.value)} placeholder="City, neighborhood or landmark" /><button className="toolbar-button" disabled={isGeocoding}>Find location</button></form><button className="toolbar-button" onClick={handleUseGps} disabled={isGpsLoading}><Navigation size={16} />Use my location</button>{isLoadingSuggestions && <p>Finding locations...</p>}{geocodeSuggestions.map((g,i) => <button key={i} onClick={() => handleSelectGeocodeSuggestion(g)}>{g.displayName}</button>)}{matchedRecommendations.map(h => <button key={h.id} onClick={() => handleSelectRecommendation(h)}>{h.name}<small>{h.subtitle}</small></button>)}</div>}
       </div>
-
-      {/* Filter Bottom Sheet / Modal with Occasions */}
-      <FilterBottomSheet
-        isOpen={isFilterOpen}
-        onClose={() => setIsFilterOpen(false)}
-        onApply={() => {}}
-      />
+      <form className="keyword-search" onSubmit={e => { e.preventDefault(); onSearchSubmit(); }}><Search size={18} /><input aria-label="Search places" placeholder="Search places" value={searchKeyword} onChange={e => setSearchKeyword(e.target.value)} /><button type="submit" aria-label="Submit venue search"><Search size={18} /></button></form>
+      <button className="toolbar-button" onClick={() => setIsFilterOpen(true)}><SlidersHorizontal size={17} />Filters{activeFiltersCount ? ' (' + activeFiltersCount + ')' : ''}</button>
+      <button className="toolbar-button" onClick={() => setIsSurpriseOpen(true)}><Sparkles size={17} />Surprise me</button>
     </div>
-  );
+    <div className="discovery-navigation"><nav className="category-tabs" aria-label="Venue categories"><button aria-pressed={selectedCategory === 'all'} onClick={() => setSelectedCategory('all')}>All places</button>{MINIMAL_CATEGORIES.map(c => <button key={c.id} aria-pressed={selectedCategory === c.id} onClick={() => setSelectedCategory(c.id)}>{c.label}</button>)}</nav><select className="cuisine-select" aria-label="Cuisine" value={selectedCuisine} onChange={e => setSelectedCuisine(e.target.value as CuisineCategory)}>{CUISINE_LIST.map(c => <option key={c.id} value={c.id}>{c.label.replace(/^[^A-Za-z]+/, '')}</option>)}</select><div className="desktop-view-toggle" aria-label="View mode">{(['split','list','map'] as const).map(mode => <button key={mode} aria-pressed={activeViewMode === mode} onClick={() => setActiveViewMode(mode)}>{mode}</button>)}</div></div>
+    <FilterBottomSheet isOpen={isFilterOpen} onClose={() => setIsFilterOpen(false)} onApply={() => {}} />
+  </div>;
 };

@@ -33,7 +33,7 @@ export const ItineraryModal: React.FC = () => {
 
     let text = `VISIT ITINERARY\n\n`;
     itinerary.forEach((stop, idx) => {
-      text += `Stop ${idx + 1}: ${stop.place.name} (${stop.time})\n`;
+      text += `Stop ${idx + 1}: ${stop.place.name}{stop.place.verification === 'unverified' && <span className="block text-xs font-normal">Unverified saved venue</span>} (${stop.time})\n`;
       text += `Address: ${stop.place.address}\n`;
       if (stop.note) text += `Note: "${stop.note}"\n`;
       text += `Directions: https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
@@ -113,7 +113,7 @@ export const ItineraryModal: React.FC = () => {
                           {stop.place.name}
                         </h4>
                         <span className="text-[11px] text-[#8C4A38] font-semibold shrink-0">
-                          {stop.place.rating} ★
+                          {stop.place.rating == null ? 'Rating unavailable' : `${stop.place.rating} ★`}
                         </span>
                       </div>
                       <p className="text-xs text-[#6B6560] truncate">{stop.place.address}</p>

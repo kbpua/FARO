@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import React from 'react';
 import { useDateStore } from '../../store/useDateStore';
 import { Place } from '../../types/place';
@@ -10,7 +11,7 @@ import {
   Star,
 } from 'lucide-react';
 import { getPriceSymbols } from '../../utils/distance';
-import { getDefaultImageForCategory } from '../../utils/vibeHelpers';
+import { VenueImage } from '../places/VenueImage';
 
 export const FavoritesDrawer: React.FC<{
   onSelectPlace: (place: Place) => void;
@@ -24,10 +25,11 @@ export const FavoritesDrawer: React.FC<{
     setIsFavoritesOpen,
   } = useDateStore();
 
+  const dialogRef = useDialogFocus(isFavoritesOpen, () => setIsFavoritesOpen(false));
   if (!isFavoritesOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
+    <div ref={dialogRef} className="fixed inset-0 z-50 overflow-y-auto bg-charcoal-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
       <div
         className="relative w-full max-w-2xl bg-white rounded-3xl overflow-hidden shadow-ambient-modal border border-cream-200 my-8 max-h-[90vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -56,6 +58,7 @@ export const FavoritesDrawer: React.FC<{
           </button>
         </div>
 
+        <button className="px-6 py-3 text-sm text-left underline" onClick={() => { useDateStore.getState().setIsFavoritesOpen(false); useDateStore.getState().setIsVisitedOpen(true); }}>Visit journal</button>
         {/* Content Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-3">
           {favorites.length === 0 ? (
@@ -67,7 +70,7 @@ export const FavoritesDrawer: React.FC<{
                 No saved locations yet
               </h4>
               <p className="text-xs text-charcoal-600 max-w-sm mx-auto font-normal">
-                Tap the heart icon on any card to save it to your curated list.
+                Use the bookmark button on any place to save it.
               </p>
             </div>
           ) : (
@@ -80,31 +83,23 @@ export const FavoritesDrawer: React.FC<{
                     className="p-3 rounded-2xl bg-cream-50 border border-cream-200 hover:border-cream-300 transition-all space-y-2 flex flex-col justify-between shadow-ambient"
                   >
                     <div className="flex gap-3">
-                      <img
-                        src={
-                          place.photoUrl ||
-                          getDefaultImageForCategory(place.category)
-                        }
-                        alt={place.name}
-                        className="w-16 h-16 rounded-xl object-cover shrink-0"
-                      />
+                      <VenueImage key={place.id} place={place} mode="thumbnail" />
                       <div className="overflow-hidden flex-1">
-                        <h4
-                          onClick={() => {
+                        <button onClick={() => {
                             setIsFavoritesOpen(false);
                             onSelectPlace(place);
                           }}
                           className="font-medium text-xs text-charcoal-900 hover:text-terracotta-600 cursor-pointer truncate tracking-editorial"
                         >
-                          {place.name}
-                        </h4>
+                          {place.name}{place.verification === 'unverified' && <span className="block text-xs font-normal">Unverified saved venue</span>}
+                        </button>
                         <p className="text-[11px] text-charcoal-500 truncate mt-0.5 font-normal">
                           {place.address}
                         </p>
                         <div className="flex items-center gap-2 text-[11px] font-normal text-charcoal-700 mt-1">
                           <span className="flex items-center gap-0.5 font-medium text-charcoal-800">
                             <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                            {place.rating}
+                            {place.rating == null ? 'Rating unavailable' : place.rating}
                           </span>
                           <span className="text-charcoal-400">•</span>
                           <span className="text-charcoal-600">{getPriceSymbols(place.priceLevel)}</span>
