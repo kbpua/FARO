@@ -34,7 +34,7 @@ test('provider photos keep attribution and bypass Commons', async () => {
 test('saved venue image lookup rehydrates exact provider ID without a prior search', async () => {
   const { createApp } = require('./server');
   let lookups = 0;
-  const app = createApp({ osmDetails: async id => { lookups++; assert.equal(id,'node/1'); return venue; }, image: createImageService({get:async()=>commons()}) });
+  const app = createApp({ snapshot: null, osmDetails: async id => { lookups++; assert.equal(id,'node/1'); return venue; }, image: createImageService({get:async()=>commons()}) });
   const server = app.listen(0,'127.0.0.1');
   await new Promise(resolve => server.once('listening',resolve));
   try {
@@ -43,4 +43,17 @@ test('saved venue image lookup rehydrates exact provider ID without a prior sear
     assert.equal(result.imageSource,'Wikimedia'); assert.equal(lookups,1);
     await fetch(url); assert.equal(lookups,1);
   } finally { await new Promise(resolve=>server.close(resolve)); }
+});
+test('transient Commons failures are not negative cached and can recover with credits',async()=>{
+  for(const status of [403,429,504]) {
+    let calls=0;const image=createImageService({get:async()=>{if(++calls===1)throw Object.assign(Error('upstream secret body'),{response:{status,headers:{'content-type':'text/html'},data:'DO NOT LOG'}});return commons();}});
+    const failure=await image(venue);assert.equal(failure.photoStatus,'transient_failure');assert.equal(failure.diagnostic.httpStatus,status);
+    const success=await image(venue);assert.equal(success.photoStatus,'available');assert.equal(calls,2);assert.ok(success.photoCredit.sourceUrl);
+  }
+});
+test('Wikimedia identification and diagnostics distinguish configuration, rate limiting, timeouts and formats',()=>{
+  const {userAgent}=require('./wikimedia-client');const {describeFailure}=require('./diagnostics');
+  assert.throws(()=>userAgent({}),/contact/);assert.match(userAgent({WIKIMEDIA_CONTACT:'https://faro.example/contact'}),/FARO\/2.1 \(https/);
+  assert.match(userAgent({VERCEL_URL:'preview.example'}),/https:\/\/preview.example/);
+  assert.equal(describeFailure({code:'ECONNABORTED'}).category,'timeout');assert.equal(describeFailure({response:{status:429,headers:{'content-type':'text/html'}}}).category,'rate_limit');assert.equal(describeFailure({code:'INVALID_RESPONSE'}).category,'unexpected_format');
 });

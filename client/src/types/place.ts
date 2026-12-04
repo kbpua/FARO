@@ -53,6 +53,7 @@ export type SearchStatus = 'idle' | 'loading' | 'success' | 'failed' | 'no_data'
 
 export interface Place {
   id: string;
+  snapshotDataDate?: string;
   provider?: Provider;
   providerId?: string;
   providerRefs?: { provider: Provider; providerId: string }[];
@@ -146,4 +147,4 @@ export interface FilterState {
 }
 
 export interface PhotoCredit { title: string; author: string; credit: string; attribution: string; license: string; licenseUrl: string; sourceUrl: string; changes: string }
-export interface VenuePhoto { imageUrl: string | null; imageSource: ImageSource | null; imageCaption?: string; photoAttributions?: string[]; photoCredit?: PhotoCredit }
+export interface VenuePhoto { photoStatus?: 'available' | 'no_eligible_photo' | 'transient_failure'; retryAfterMs?: number; imageUrl: string | null; imageSource: ImageSource | null; imageCaption?: string; photoAttributions?: string[]; photoCredit?: PhotoCredit }

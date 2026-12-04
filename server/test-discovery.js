@@ -13,7 +13,7 @@ function venue(id = 'node/1', changes = {}) {
     category: 'cafe', categories: ['cafe'], cuisine: 'italian', distance: 0, types: ['cafe'], ...changes };
 }
 async function boundary(overrides, fn) {
-  const server = createApp({ keys: () => ({}), ...overrides }).listen(0, '127.0.0.1');
+  const server = createApp({ snapshot: null, keys: () => ({}), ...overrides }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const get = async (path, options) => {
     const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, options);

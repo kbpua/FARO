@@ -1,0 +1,9 @@
+imports/
+**/*.osm.pbf
+**/*.osm.pbf.part
+server/test-*
+server/preview-*
+server/scripts/
+client/test-*
+server/check-*
+server/*check-results.json

@@ -9,3 +9,6 @@ build/
 !.env.local.example
 server/.env
 server/.env.*
+imports/
+*.osm.pbf
+*.osm.pbf.part

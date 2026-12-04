@@ -116,8 +116,10 @@ export const App: React.FC = () => {
       <SearchAndFilterBar onSearchSubmit={loadPlaces} />
 
       <div className="discovery-status" role="status" aria-live="polite">
+        {response.snapshotDataDate && <p className="text-xs">Venue data updated {new Date(response.snapshotDataDate).toLocaleDateString()} · <a className="underline" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></p>}
+        {!loading && response.partialCoverage && <p>Part of this search is outside indexed coverage. Live providers are temporarily unavailable; showing available indexed venues. <button className="underline" onClick={loadPlaces}>Retry</button></p>}
         {!loading && response.stale && <p>Temporary provider failure. Showing recent results, last updated {response.updatedAt ? new Date(response.updatedAt).toLocaleString() : 'at an unknown time'}. <button className="underline" onClick={loadPlaces}>Retry</button></p>}
-        {!loading && response.degraded && !response.stale && <p>Some providers are temporarily unavailable; results may be incomplete. <button className="underline" onClick={loadPlaces}>Retry</button></p>}
+        {!loading && response.degraded && !response.stale && !response.partialCoverage && <p>Some providers are temporarily unavailable; results may be incomplete. <button className="underline" onClick={loadPlaces}>Retry</button></p>}
         {loading && activeViewMode === 'map' && <p>Searching venues near {selectedLocation.name}...</p>}
         {(minRating > 0 || onlyOpenNow || selectedPriceLevels.length > 0) && <p>Unknown ratings, prices and opening status do not match active filters.</p>}
         {!loading && activeViewMode === 'map' && places.length === 0 && <p>{response.status === 'failed' ? 'Venue providers are temporarily unavailable.' : 'No matches for this radius and these filters.'} <button className="underline" onClick={loadPlaces}>Retry search</button></p>}

@@ -9,6 +9,7 @@ export interface PlacesSearchParams {
   priceLevels?: number[]; onlyOpenNow?: boolean; keyword?: string; query?: string; signal?: AbortSignal;
 }
 export interface SearchResponse {
+  snapshotDataDate?: string; snapshotCoverage?: 'full' | 'partial'; partialCoverage?: boolean;
   results: Place[];
   status: 'results' | 'empty' | 'failed' | 'stale';
   stale?: boolean; degraded?: boolean; updatedAt?: string; providers?: string[];

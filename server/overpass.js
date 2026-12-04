@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { BoundedCache } = require('./cache');
+const { upstream, describeFailure } = require('./diagnostics');
 // Only worldwide mirrors can establish a legitimate empty search.
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const rawCache = new BoundedCache(200, 120000);
@@ -52,19 +53,17 @@ async function fetchOverpassData(query) {
   const requests = ENDPOINTS.map(async (endpoint, i) => {
     const start = Date.now();
     try {
-      const resp = await axios.post(endpoint, new URLSearchParams({ data: query }).toString(), {
+      const resp = await upstream(`overpass_${i}`, () => axios.post(endpoint, new URLSearchParams({ data: query }).toString(), {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Faro/2.0' },
         timeout: 15000, signal: controllers[i].signal,
-      });
-      if (!Array.isArray(resp.data?.elements)) throw Object.assign(new Error('Invalid Overpass response'), { code: 'INVALID_RESPONSE' });
-      if (resp.data.remark) throw Object.assign(new Error('Incomplete Overpass response'), { code: 'OVERPASS_RUNTIME', providerReason: String(resp.data.remark).slice(0, 200) });
+      }), data => Array.isArray(data?.elements) && !data.remark);
       const result = { elements: resp.data.elements, endpoint, attempts };
-      attempts.push({ mirror: endpoint, status: result.elements.length ? 'results' : 'empty', durationMs: Date.now() - start });
+      attempts.push({ mirror: endpoint, status: result.elements.length ? 'results' : 'empty', ...resp.diagnostic });
       if (!result.elements.length) { empty = result; throw new Error('valid_empty'); }
       return result;
     } catch (error) {
       if (error.message !== 'valid_empty' && !controllers[i].signal.aborted) {
-        attempts.push({ mirror: endpoint, status: 'failed', durationMs: Date.now() - start, error: error.code || (error.response ? `HTTP_${error.response.status}` : 'provider_error'), ...(error.providerReason ? { reason: error.providerReason } : {}) });
+        attempts.push({ mirror: endpoint, status: 'failed', ...(error.diagnostic || describeFailure(error, Date.now()-start)) });
       }
       throw error;
     }
@@ -140,4 +139,4 @@ async function getPlaceDetailsOverpass(id) {
     photos: [], reviews: [], pros: [], cons: [],
   };
 }
-module.exports = { searchPlacesOverpass, getPlaceDetailsOverpass, parseCuisineTags, matchesCuisine, haversine, buildOverpassQuery };
+module.exports = { searchPlacesOverpass, getPlaceDetailsOverpass, parseCuisineTags, matchesCuisine, haversine, buildOverpassQuery, mapOverpassElement };

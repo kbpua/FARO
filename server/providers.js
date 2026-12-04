@@ -1,3 +1,4 @@
+const { upstream } = require('./diagnostics');
 const axios = require('axios');
 const { haversine } = require('./overpass');
 const FSQ_URL = 'https://places-api.foursquare.com/places';
@@ -85,9 +86,9 @@ function fsqFields() {
 }
 async function searchFoursquare(params, key) {
   const query = [params.keyword, params.cuisine !== 'all' ? params.cuisine.replace(/_/g, ' ') : '', CATEGORY_QUERY[params.category] || ''].filter(Boolean).join(' ');
-  const response = await axios.get(`${FSQ_URL}/search`, {
+  const response = await upstream('foursquare_search', () => axios.get(`${FSQ_URL}/search`, {
     ...fsqConfig(key), params: { ll: `${params.lat},${params.lng}`, radius: params.radius, query: query || undefined, limit: 50, sort: 'DISTANCE', fields: fsqFields(), ...(params.onlyOpenNow ? { open_now: true } : {}) },
-  });
+  }), data => Array.isArray(data?.results));
   if (!Array.isArray(response.data?.results)) throw new Error('Invalid Foursquare response');
   return response.data.results.map(p => normalizeFsq(p, params)).filter(Boolean);
 }
@@ -100,14 +101,14 @@ async function searchGoogle(params, key) {
     ? { textQuery: `${text} ${CATEGORY_QUERY[params.category] || 'restaurant cafe'}`, locationBias: { circle }, ...(types.length === 1 ? { includedType: types[0], strictTypeFiltering: true } : {}) }
     : { includedTypes: types, maxResultCount: 20, rankPreference: 'DISTANCE', locationRestriction: { circle } };
   if (text && params.onlyOpenNow) body.openNow = true;
-  const response = await axios.post(`${GOOGLE_URL}/${path}`, body, {
+  const response = await upstream('google_search', () => axios.post(`${GOOGLE_URL}/${path}`, body, {
     headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': GOOGLE_FIELDS.split(',').map(f => `places.${f}`).join(',') }, timeout: 7000,
-  });
+  }), data => data && typeof data === 'object' && !Array.isArray(data) && !data.error && (data.places === undefined || Array.isArray(data.places)));
   if (response.data?.error || (response.data?.places !== undefined && !Array.isArray(response.data.places))) throw new Error('Invalid Google response');
   return (response.data?.places || []).map(p => normalizeGoogle(p, params)).filter(Boolean);
 }
 async function detailsFoursquare(id, key) {
-  const { data } = await axios.get(`${FSQ_URL}/${encodeURIComponent(id)}`, { ...fsqConfig(key), params: { fields: fsqFields() } });
+  const { data } = await upstream('foursquare_details', () => axios.get(`${FSQ_URL}/${encodeURIComponent(id)}`, { ...fsqConfig(key), params: { fields: fsqFields() } }), data => Boolean(data?.name && (data.fsq_place_id || data.fsq_id)));
   const place = normalizeFsq(data);
   if (!place || place.providerId !== id) throw new Error('Foursquare venue not found');
   return {
@@ -117,9 +118,9 @@ async function detailsFoursquare(id, key) {
   };
 }
 async function detailsGoogle(id, key) {
-  const { data } = await axios.get(`${GOOGLE_URL}/places/${encodeURIComponent(id)}`, {
+  const { data } = await upstream('google_details', () => axios.get(`${GOOGLE_URL}/places/${encodeURIComponent(id)}`, {
     headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': `${GOOGLE_FIELDS},nationalPhoneNumber,websiteUri,regularOpeningHours,reviews,googleMapsUri` }, timeout: 7000,
-  });
+  }), data => Boolean(data?.id && data.displayName));
   const place = normalizeGoogle(data);
   if (!place || place.providerId !== id) throw new Error('Google venue not found');
   return {

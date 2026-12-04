@@ -7,7 +7,7 @@ function lookup(place: Place) {
   const key = `${place.provider}:${place.providerId}`;
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 300000) return hit.value;
-  const value = fetchPlaceImage(place).catch(() => ({ imageUrl: null, imageSource: null }));
+  const value: Promise<VenuePhoto> = fetchPlaceImage(place).catch(() => ({ imageUrl: null, imageSource: null, photoStatus: 'transient_failure' as const })).then(photo => { if (photo.photoStatus === 'transient_failure' && cache.get(key)?.value === value) cache.delete(key); return photo; });
   cache.set(key, { at: Date.now(), value });
   if (cache.size > 100) cache.delete(cache.keys().next().value!);
   return value;
@@ -17,6 +17,7 @@ export const VenueImage: React.FC<{ place: Place; className?: string; mode?: 'th
   const ref = useRef<HTMLDivElement>(null);
   const [photo, setPhoto] = useState<VenuePhoto | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     let cancelled = false;
     setPhoto(null); setLoaded(false);
@@ -28,12 +29,12 @@ export const VenueImage: React.FC<{ place: Place; className?: string; mode?: 'th
     const observer = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) load(); }, { rootMargin: '80px' }) : null;
     if (observer && ref.current) observer.observe(ref.current); else load();
     return () => { cancelled = true; observer?.disconnect(); };
-  }, [place.provider, place.providerId, place.verification]);
+  }, [place.provider, place.providerId, place.verification, retry]);
   const credit = photo?.photoCredit;
   return <div ref={ref} className={`venue-photo ${mode} ${loaded ? 'has-photo' : 'no-photo'}`}>
-    {photo?.imageUrl && <img src={photo.imageUrl} alt={`Venue-linked photo of ${place.name}`} className={loaded ? className : 'photo-probe'} onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); setPhoto({ imageUrl: null, imageSource: null }); }} />}
+    {photo?.imageUrl && <img src={photo.imageUrl} alt={`Venue-linked photo of ${place.name}`} className={loaded ? className : 'photo-probe'} onLoad={() => setLoaded(true)} onError={() => { setLoaded(false); cache.delete(`${place.provider}:${place.providerId}`); setPhoto({ imageUrl: null, imageSource: null, photoStatus:'transient_failure' }); }} />}
     {loaded && credit && <details className="photo-credit"><summary>Photo: {credit.author} · {credit.license}</summary><p>{credit.title}. {credit.credit} {credit.attribution}</p><a href={credit.sourceUrl} target="_blank" rel="noreferrer">Source on Commons</a> · <a href={credit.licenseUrl} target="_blank" rel="noreferrer">{credit.license}</a><p>{credit.changes}</p></details>}
     {loaded && !credit && <p className="photo-credit">{photo?.imageSource} · {photo?.photoAttributions?.join(', ')}</p>}
-    {!loaded && mode === 'detail' && <p className="p-5 text-sm text-stone-500">{photo === null ? 'Loading photo…' : 'Photo unavailable'}</p>}
+    {!loaded && mode === 'detail' && <p className="p-5 text-sm text-stone-500">{photo === null ? 'Loading photo…' : photo.photoStatus === 'transient_failure' ? 'Photo temporarily unavailable' : 'Photo unavailable'}{photo?.photoStatus === 'transient_failure' && <button className="underline ml-2" onClick={() => setRetry(n => n+1)}>Retry photo</button>}</p>}
   </div>;
 };

@@ -53,6 +53,7 @@ export const PlaceDetailsModal: React.FC<{ place: Place; onClose: () => void }> 
       <VenueImage key={place.id} place={place} />
       <div className="p-6 space-y-5 text-charcoal-700">
         <div>
+          {info.snapshotDataDate && <p className="text-xs text-stone-500">Venue data updated {new Date(info.snapshotDataDate).toLocaleDateString()}. Live details unavailable.</p>}
           <h2 id="venue-title" className="text-2xl font-medium text-charcoal-900">{info.name}</h2>
           <p className="text-sm mt-1">{info.address || 'Address unavailable'}</p>
           <p className="text-xs mt-1">{place.verification === 'unverified' ? 'Unverified saved venue — retained with your notes; not a live search result.' : `Source: ${place.source || place.provider}`}</p>

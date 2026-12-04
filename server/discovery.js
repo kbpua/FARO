@@ -1,5 +1,6 @@
 const { BoundedCache } = require('./cache');
 const { matchesCuisine, haversine } = require('./overpass');
+const { describeFailure } = require('./diagnostics');
 
 function parseSearch(query) {
   const numeric = (key, fallback) => query[key] === undefined || query[key] === '' ? fallback : Number(query[key]);
@@ -62,14 +63,15 @@ function mergePlaces(places) {
       if (!existing.providerRefs.some(r => r.provider === ref.provider && r.providerId === ref.providerId)) existing.providerRefs.push(ref);
       byRef.set(refKey(ref), existing);
     }
-    for (const key of ['rating', 'totalRatings', 'priceLevel', 'openNow', 'cuisine', 'photoUrl', 'imageSource']) {
+    if(!existing.photoUrl && place.photoUrl) {existing.photoUrl=place.photoUrl;existing.imageSource=place.imageSource;existing.photoAttributions=place.photoAttributions;}
+    for (const key of ['rating', 'totalRatings', 'priceLevel', 'openNow', 'cuisine']) {
       if (existing[key] == null && place[key] != null) existing[key] = place[key];
     }
     existing.categories = [...new Set([...(existing.categories || []), ...(place.categories || [])])];
   }
   return result.sort((a, b) => a.distance - b.distance);
 }
-function createDiscovery({ osm, foursquare, google, keys = () => process.env, now = Date.now, freshMs = 120000, staleMs = 600000 }) {
+function createDiscovery({ osm, foursquare, google, snapshot = null, keys = () => process.env, now = Date.now, freshMs = 120000, staleMs = 600000 }) {
   const recent = new BoundedCache(100, staleMs, now);
   const inFlight = new Map();
   async function run(params) {
@@ -80,12 +82,16 @@ function createDiscovery({ osm, foursquare, google, keys = () => process.env, no
     const config = keys();
     if (config.FOURSQUARE_API_KEY) providers.push({ name: 'foursquare', search: p => foursquare(p, config.FOURSQUARE_API_KEY) });
     if (config.GOOGLE_PLACES_API_KEY) providers.push({ name: 'google', search: p => google(p, config.GOOGLE_PLACES_API_KEY) });
-    let results = [];
+    const coverage = snapshot?.coverage(params) || 'outside';
+    const indexed = coverage !== 'outside';
+    let results = indexed ? mergePlaces(applyFilters(snapshot.search(params), params)) : [];
     const diagnostics = [];
     let cuisineDataLimited = false;
     let updatedAt = now();
+    let liveMatches = 0;
+    if(indexed) diagnostics.push({provider:'snapshot',status:'ok',matching:results.length,dataDate:snapshot.metadata.dataDate});
     for (const provider of providers) {
-      if (results.length >= 5) break;
+      if (coverage === 'full' || (coverage === 'partial' ? liveMatches >= 5 : results.length >= 5)) break;
       const start = now();
       try {
         const data = await provider.search(params);
@@ -95,10 +101,11 @@ function createDiscovery({ osm, foursquare, google, keys = () => process.env, no
         const providerUpdatedAt = Date.parse(data.updatedAt);
         if (Number.isFinite(providerUpdatedAt)) updatedAt = Math.min(updatedAt, providerUpdatedAt);
         const usable = applyFilters(raw, params);
+        liveMatches += usable.length;
         results = mergePlaces([...results, ...usable]);
         diagnostics.push({ provider: provider.name, status: 'ok', received: raw.length, matching: usable.length, durationMs: now() - start, ...(data.diagnostics || {}) });
       } catch (error) {
-        diagnostics.push({ provider: provider.name, status: 'failed', error: error.code || 'provider_unavailable', durationMs: now() - start, attempts: error.attempts });
+        diagnostics.push({ provider: provider.name, status: 'failed', ...(error.diagnostic || describeFailure(error, now()-start)), attempts: error.attempts });
       }
     }
     const degraded = diagnostics.some(d => d.status === 'failed');
@@ -106,11 +113,13 @@ function createDiscovery({ osm, foursquare, google, keys = () => process.env, no
     if (degraded && cached?.value.results.length) {
       const combined = mergePlaces([...results, ...cached.value.results]);
       return { ...cached.value, results: combined, status: 'stale', stale: true, degraded: true, diagnostics, cacheHit: true,
+        ...(indexed ? {partialCoverage:coverage==='partial'} : {}),
         providers: [...new Set(combined.flatMap(p => p.providerRefs.map(r => r.provider)))] };
     }
     const status = results.length ? 'results' : degraded ? 'failed' : 'empty';
     const payload = {
-      success: status !== 'failed', mode: 'live', status, source: results.length ? 'live' : status,
+      success: status !== 'failed', mode: indexed ? coverage === 'full' ? 'snapshot' : 'mixed' : 'live', status, source: indexed ? 'snapshot' : results.length ? 'live' : status,
+      ...(indexed ? {snapshotDataDate:snapshot.metadata.dataDate,snapshotCoverage:coverage,partialCoverage:coverage==='partial' && degraded,attribution:snapshot.metadata.attribution,attributionUrl:snapshot.metadata.sourceAttributionUrl} : {}),
       results, cuisineDataLimited, degraded, stale: false, updatedAt: new Date(updatedAt).toISOString(),
       providers: [...new Set(results.flatMap(p => p.providerRefs.map(r => r.provider)))], diagnostics,
       metadataNotice: 'Only confirmed metadata matches active filters. Cuisine, occasion, vibe, hours, rating and price may be unavailable.',

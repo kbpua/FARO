@@ -9,13 +9,16 @@ const { searchPlacesOverpass, getPlaceDetailsOverpass } = require('./overpass');
 const { searchFoursquare, searchGoogle, detailsFoursquare, detailsGoogle, safeUrl } = require('./providers');
 const { parseSearch, createDiscovery } = require('./discovery');
 const { getPlaceImage, getPlaceholder } = require('./imageService');
+const { loadSnapshot } = require('./snapshot');
+const defaultSnapshot = loadSnapshot();
 
 function createApp(overrides = {}) {
   const app = express();
   app.use(cors());
   app.use(express.json());
   const keys = overrides.keys || (() => process.env);
-  const discover = overrides.discover || createDiscovery({ osm: overrides.osm || searchPlacesOverpass, foursquare: overrides.foursquare || searchFoursquare, google: overrides.google || searchGoogle, keys });
+  const snapshot = overrides.snapshot === undefined ? defaultSnapshot : overrides.snapshot;
+  const discover = overrides.discover || createDiscovery({ osm: overrides.osm || searchPlacesOverpass, foursquare: overrides.foursquare || searchFoursquare, google: overrides.google || searchGoogle, snapshot, keys });
   const venues = new BoundedCache(3000, 600000);
   const detailRequests = new Map();
   async function lookupDetails(provider, providerId) {
@@ -58,17 +61,20 @@ function createApp(overrides = {}) {
       const details = await lookupDetails(provider, providerId);
       return res.json({ success: true, mode: 'live', details });
     } catch {
+      const indexed = provider === 'osm' && snapshot?.details(providerId);
+      if(indexed) {venues.set(`${provider}:${providerId}`,indexed);return res.json({success:true,mode:'snapshot',details:indexed,detailsNotice:'Live details unavailable; showing indexed venue data',snapshotDataDate:snapshot.metadata.dataDate});}
       return res.status(503).json({ success: false, details: null, error: 'Additional details unavailable' });
     }
   });
   app.get('/api/places/image', async (req, res) => {
+    res.set('Cache-Control','no-store');
     const provider = String(req.query.provider || ''), providerId = String(req.query.providerId || '');
     if (!['osm', 'foursquare', 'google'].includes(provider) || !providerId || providerId.length > 300 || providerId.startsWith('mock_place_')) return res.status(400).json(getPlaceholder());
     try {
-      const venue = venues.get(`${provider}:${providerId}`)?.value || await lookupDetails(provider, providerId);
+      const venue = venues.get(`${provider}:${providerId}`)?.value || (provider === 'osm' && snapshot?.details(providerId)) || await lookupDetails(provider, providerId);
       return res.json({ success: true, ...await (overrides.image || getPlaceImage)(venue) });
     }
-    catch { return res.json({ success: true, ...getPlaceholder() }); }
+    catch { return res.json({ success: false, ...getPlaceholder(), photoStatus:'transient_failure' }); }
   });
   app.get('/api/places/photo', async (req, res) => {
     const photoRef = String(req.query.photoRef || '');
@@ -100,7 +106,7 @@ function createApp(overrides = {}) {
       return res.json({ success: true, ...results[0], results });
     } catch { return res.status(503).json({ success: false, error: 'Geocoding request failed' }); }
   });
-  app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'Faro', timestamp: new Date().toISOString(), hasFoursquareApiKey: Boolean(keys().FOURSQUARE_API_KEY), hasGoogleApiKey: Boolean(keys().GOOGLE_PLACES_API_KEY) }));
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok', app: 'Faro', timestamp: new Date().toISOString(), snapshot: snapshot ? {available:true,...snapshot.metadata} : {available:false}, hasFoursquareApiKey: Boolean(keys().FOURSQUARE_API_KEY), hasGoogleApiKey: Boolean(keys().GOOGLE_PLACES_API_KEY) }));
   return app;
 }
 const app = createApp();

@@ -1,21 +1,24 @@
-const axios = require('axios');
 const { BoundedCache } = require('./cache');
 const { safeUrl } = require('./providers');
+const { createWikimediaClient } = require('./wikimedia-client');
+const { describeFailure, logDiagnostic } = require('./diagnostics');
 const plain = value => String(value || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
-const getPlaceholder = () => ({ imageUrl: null, imageSource: null, imageCaption: 'Photo unavailable' });
+const getPlaceholder = () => ({ imageUrl: null, imageSource: null, imageCaption: 'Photo unavailable', photoStatus:'no_eligible_photo' });
 
-function createImageService({ get = (url, params) => axios.get(url, { params, timeout: 6000, headers: { 'User-Agent': 'FARO/1.0 (venue discovery)' } }).then(r => r.data) } = {}) {
+function createImageService({ get = createWikimediaClient() } = {}) {
   const cache = new BoundedCache(500, 3600000);
   const pending = new Map();
   async function resolve(place) {
-    if (['google', 'foursquare'].includes(place.provider) && place.photoUrl && (safeUrl(place.photoUrl) || place.photoUrl.startsWith('/api/places/photo?'))) {
-      return { imageUrl: place.photoUrl, imageSource: place.provider === 'google' ? 'Google' : 'Foursquare', photoAttributions: place.photoAttributions || [] };
+    const photoProvider=place.imageSource === 'Google' ? 'google' : place.imageSource === 'Foursquare' ? 'foursquare' : place.provider;
+    if (['google', 'foursquare'].includes(photoProvider) && (place.provider === photoProvider || place.providerRefs?.some(ref=>ref.provider===photoProvider)) && place.photoUrl && (safeUrl(place.photoUrl) || place.photoUrl.startsWith('/api/places/photo?'))) {
+      return { imageUrl: place.photoUrl, imageSource: photoProvider === 'google' ? 'Google' : 'Foursquare', photoAttributions: place.photoAttributions || [] };
     }
     if (place.provider !== 'osm') return getPlaceholder();
     let file = place.tags?.wikimedia_commons;
     if (!file && /^Q[1-9]\d*$/.test(place.tags?.wikidata || '')) {
       const id = place.tags.wikidata;
       const data = await get('https://www.wikidata.org/w/api.php', { action: 'wbgetentities', ids: id, props: 'claims|labels|aliases', languages: 'en', format: 'json' });
+      if(!data.entities) throw Object.assign(Error('Invalid Wikidata response'),{code:'INVALID_RESPONSE'});
       const item = data.entities?.[id];
       const claims = item?.claims || {};
       const values = key => (claims[key] || []).filter(c => c.rank !== 'deprecated').map(c => c.mainsnak?.datavalue?.value).filter(Boolean);
@@ -31,6 +34,7 @@ function createImageService({ get = (url, params) => axios.get(url, { params, ti
     const data = await get('https://commons.wikimedia.org/w/api.php', { action: 'query', titles: file, prop: 'imageinfo', iiprop: 'url|extmetadata', iiurlwidth: 480, redirects: 1, format: 'json' });
     const page = Object.values(data.query?.pages || {})[0];
     const info = page?.imageinfo?.[0], meta = info?.extmetadata;
+    if (!data.query?.pages) throw Object.assign(Error('Invalid Commons response'),{code:'INVALID_RESPONSE'});
     if (!info || !meta) return getPlaceholder();
     const license = plain(meta.LicenseShortName?.value), licenseUrl = safeUrl(meta.LicenseUrl?.value);
     // Deliberately narrow license support: unknown, custom and restricted terms are withheld.
@@ -45,7 +49,11 @@ function createImageService({ get = (url, params) => axios.get(url, { params, ti
     const hit = cache.get(key);
     if (hit) return hit.value;
     if (pending.has(key)) return pending.get(key);
-    const request = resolve(place).catch(getPlaceholder).then(result => { cache.set(key, result); return result; }).finally(() => pending.delete(key));
+    const request = resolve(place).then(result => {const photo={...result,photoStatus:result.imageUrl?'available':result.photoStatus};cache.set(key,photo);return photo;}).catch(error => {
+      const diagnostic=error.diagnostic || describeFailure(error);
+      if(!error.diagnostic) logDiagnostic('venue_photo',diagnostic);
+      return {...getPlaceholder(),photoStatus:'transient_failure',retryAfterMs:30000,diagnostic};
+    }).finally(() => pending.delete(key));
     pending.set(key, request);
     return request;
   };
